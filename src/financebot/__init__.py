@@ -1,0 +1,1 @@
+"""FinanceBot application package."""
