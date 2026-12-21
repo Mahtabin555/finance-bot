@@ -75,6 +75,10 @@ class JsonRepository:
 
     def _load_users(self, filename: str) -> dict[str, Any]:
         path = self.data_dir / filename
+        if path.is_dir():
+            raise RepositoryDataError(
+                f"JSON dataset path is a directory: {path}"
+            )
         try:
             with path.open("r", encoding="utf-8") as file:
                 data = json.load(
@@ -84,6 +88,18 @@ class JsonRepository:
                 )
         except FileNotFoundError as exc:
             raise RepositoryDataError(f"Missing JSON dataset: {path}") from exc
+        except UnicodeDecodeError as exc:
+            raise RepositoryDataError(
+                f"JSON dataset is not valid UTF-8: {path}"
+            ) from exc
+        except IsADirectoryError as exc:
+            raise RepositoryDataError(
+                f"JSON dataset path is a directory: {path}"
+            ) from exc
+        except OSError as exc:
+            raise RepositoryDataError(
+                f"Could not read JSON dataset {path}: {exc.strerror or exc}"
+            ) from exc
         except json.JSONDecodeError as exc:
             raise RepositoryDataError(
                 f"Malformed JSON dataset {path}: line {exc.lineno}, "

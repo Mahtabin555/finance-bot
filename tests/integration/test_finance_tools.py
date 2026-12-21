@@ -68,7 +68,8 @@ def test_budget_tool_output_is_understandable() -> None:
         "Reconciliation: calculated actual spending is $180.00; stored summary "
         "is $700.00; difference is $520.00. This is an unresolved data-quality "
         "discrepancy: the mock transaction data has no scope or currency metadata "
-        "to explain the difference."
+        "to explain the difference. This report assumes the supplied mock records "
+        "are USD for the intended reporting period."
     )
 
 

@@ -42,6 +42,8 @@ Copy-Item .env.example .env
 
 Set `OPENAI_API_KEY` in your environment or local `.env` setup. Never commit
 the key. Unit and integration tests do not use the API.
+The application loads `.env` at startup without overriding an existing exported
+`OPENAI_API_KEY`.
 
 ```powershell
 $env:OPENAI_API_KEY = "your-api-key-here"
@@ -69,6 +71,10 @@ matching remains case-insensitive. The budget tool calculates actual spending
 from that user's transaction records and compares it with `monthly_budget`.
 It also compares the transaction total with the budget JSON's stored
 `current_month_spending` summary and reports reconciliation differences.
+Currency and reporting-period fields are not present in the supplied JSON.
+The Phase 1 implementation therefore describes both sources as assuming USD
+for the intended mock reporting period, but it does not infer or invent scope
+metadata that the datasets do not provide.
 The savings tool calculates the original fractional-month estimate and
 formats it to one decimal place.
 
@@ -97,6 +103,24 @@ difference remains an unresolved data-quality discrepancy because the mock
 data contains no scope or currency metadata that establishes whether `$700`
 represents missing transactions, a broader period, or a different calculation.
 No dataset is modified or invented to force a match.
+
+The supplied datasets do not state their currency or reporting period. Phase 1
+uses `$`/USD only as a display assumption for the mock data and never adds
+currency or month fields to the JSON.
+
+## Transaction type semantics
+
+The Pydantic transaction model supports legacy expense records and optional
+`expense`, `income`, `refund`, `transfer`, and `adjustment` transaction types.
+Legacy records without a type remain expenses. Future spending calculations can:
+
+- Add expenses.
+- Reduce spending for refunds.
+- Exclude income and transfers.
+- Exclude or handle adjustments explicitly once dataset semantics are provided.
+
+These rules are not applied to the supplied JSON by inventing transaction types;
+current mock records retain the legacy expense behavior.
 
 ## Phase boundaries
 

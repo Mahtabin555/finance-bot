@@ -35,7 +35,8 @@ def build_budget_tools(repository: JsonRepository) -> list:
                 f"${reconciliation.difference:.2f}. "
                 "This is an unresolved data-quality discrepancy: the mock "
                 "transaction data has no scope or currency metadata to explain "
-                "the difference."
+                "the difference. This report assumes the supplied mock records "
+                "are USD for the intended reporting period."
             )
         elif reconciliation.status == "missing_transactions":
             result += (

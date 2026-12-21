@@ -62,3 +62,17 @@ def test_repository_reports_invalid_transaction_record(tmp_path) -> None:
 def test_repository_reports_missing_dataset(tmp_path) -> None:
     with pytest.raises(RepositoryDataError, match="Missing JSON dataset"):
         JsonRepository(tmp_path).load_savings_goals()
+
+
+def test_repository_reports_invalid_utf8(tmp_path) -> None:
+    (tmp_path / "user_transactions.json").write_bytes(b"\xff\xfe")
+
+    with pytest.raises(RepositoryDataError, match="not valid UTF-8"):
+        JsonRepository(tmp_path).load_transactions()
+
+
+def test_repository_reports_directory_as_dataset(tmp_path) -> None:
+    (tmp_path / "user_transactions.json").mkdir()
+
+    with pytest.raises(RepositoryDataError, match="path is a directory"):
+        JsonRepository(tmp_path).load_transactions()

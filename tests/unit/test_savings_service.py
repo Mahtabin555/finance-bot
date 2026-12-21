@@ -1,5 +1,9 @@
 from decimal import Decimal
 
+import pytest
+from pydantic import ValidationError
+
+from financebot.models.savings_goal import SavingsGoal
 from financebot.services.savings_service import calculate_savings_timeline
 
 
@@ -61,5 +65,15 @@ def test_fractional_month_is_preserved_to_one_decimal() -> None:
         Decimal("250"),
         Decimal("75"),
     )
-
     assert result == "Months needed to reach savings goal: 3.3 months."
+
+
+def test_savings_progress_percentage_is_bounded() -> None:
+    with pytest.raises(ValidationError):
+        SavingsGoal(
+            goal_name="Emergency Fund",
+            target_amount="5000",
+            current_savings="1200",
+            deadline="2024-12-31",
+            progress_percentage="101",
+        )

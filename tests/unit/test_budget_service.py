@@ -169,3 +169,99 @@ def test_invalid_date_range_is_rejected() -> None:
             start_date=date(2023, 6, 5),
             end_date=date(2023, 6, 1),
         )
+
+
+def test_populated_transactions_outside_range_report_no_range_matches() -> None:
+    budget = Budget(
+        monthly_budget="1000",
+        current_month_spending="700",
+        remaining_budget="300",
+        spending_percentage="70",
+    )
+    transactions = [
+        Transaction(date="2023-06-01", category="groceries", amount="50"),
+        Transaction(date="2023-06-02", category="entertainment", amount="30"),
+    ]
+
+    reconciliation = reconcile_budget(
+        budget,
+        transactions,
+        start_date=date(2023, 7, 1),
+        end_date=date(2023, 7, 31),
+    )
+
+    assert reconciliation.status == "no_transactions_in_range"
+    assert reconciliation.calculated_spending == Decimal("0")
+    assert reconciliation.transaction_count == 0
+    assert reconciliation.coverage_start is None
+    assert reconciliation.coverage_end is None
+
+
+def test_refunds_reduce_calculated_spending_not_below_zero() -> None:
+    transactions = [
+        Transaction(
+            date="2023-06-01",
+            category="groceries",
+            amount="50",
+            transaction_type="expense",
+        ),
+        Transaction(
+            date="2023-06-02",
+            category="groceries",
+            amount="70",
+            transaction_type="refund",
+        ),
+    ]
+
+    spending, count, _, _ = calculate_actual_spending(transactions)
+
+    assert spending == Decimal("0")
+    assert count == 2
+
+
+def test_income_and_transfers_do_not_add_to_spending() -> None:
+    transactions = [
+        Transaction(
+            date="2023-06-01",
+            category="salary",
+            amount="100",
+            transaction_type="income",
+        ),
+        Transaction(
+            date="2023-06-02",
+            category="savings",
+            amount="40",
+            transaction_type="transfer",
+        ),
+        Transaction(
+            date="2023-06-03",
+            category="fee",
+            amount="5",
+            transaction_type="expense",
+        ),
+    ]
+
+    spending, count, _, _ = calculate_actual_spending(transactions)
+
+    assert spending == Decimal("5")
+    assert count == 3
+
+
+def test_budget_model_rejects_inconsistent_remaining_budget() -> None:
+    with pytest.raises(ValueError, match="remaining_budget"):
+        Budget(
+            monthly_budget="1000",
+            current_month_spending="700",
+            remaining_budget="200",
+            spending_percentage="70",
+        )
+
+
+def test_budget_model_rejects_inconsistent_spending_percentage() -> None:
+    with pytest.raises(ValueError, match="spending_percentage"):
+        Budget(
+            monthly_budget="1000",
+            current_month_spending="700",
+            remaining_budget="300",
+            spending_percentage="40",
+        )
