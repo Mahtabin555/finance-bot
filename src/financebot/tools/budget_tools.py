@@ -12,8 +12,8 @@ def build_budget_tools(repository: JsonRepository) -> list:
     @function_tool(name_override="evaluate_monthly_budget")
     def evaluate_monthly_budget(user_id: str) -> str:
         """Determine whether a user is within the monthly budget."""
-        budget = repository.load_budgets().get(user_id)
-        if not budget:
+        budget = repository.load_budget(user_id)
+        if budget is None:
             return (
                 f"No budget is configured for {user_id}. Please configure a "
                 "monthly budget before budget evaluation."
