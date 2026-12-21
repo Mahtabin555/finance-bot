@@ -98,3 +98,13 @@ def test_invalid_transaction_type_is_rejected() -> None:
             amount="50",
             transaction_type="unknown",
         )
+
+
+def test_unexpected_transaction_fields_are_rejected() -> None:
+    with pytest.raises(ValidationError, match="ammount"):
+        Transaction(
+            date="2023-06-01",
+            category="groceries",
+            amount="50",
+            ammount="500",
+        )
