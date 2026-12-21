@@ -197,10 +197,12 @@ model call. Unit tests should not require it.
   spending as expenses minus refunds.
 - Date-range bounds are inclusive. With no requested range, include all
   available records and report their date coverage.
-- Initially use `current_month_spending` from the budget JSON for budget
-  evaluation and derive remaining as `monthly_budget - current_month_spending`.
-  Add a `YYYY-MM` budget period. Reconcile userId123's `$180` transaction sum
-  with the stored `$700` before changing the spending source.
+- Use transaction records as the source for calculated actual spending.
+  Budget JSON supplies the allocation and stored summary. Reconcile
+  transaction-derived spending against `current_month_spending` and report
+  mismatches explicitly without changing datasets. The userId123 `$180`
+  versus `$700` difference remains unresolved data-quality information until
+  scope or currency metadata is available.
 - Use the saved goal keyed by the current user. Explicit target and
   current-savings values may override saved values; the monthly contribution
   must be provided by the user. Round up to whole months, with no interest or

@@ -1,12 +1,11 @@
-# FinanceBot: Current Architecture
+# FinanceBot: Migrated Phase 1 Architecture
 
 ## Scope and evidence
 
-This document describes the files supplied for Phase 1: `agent-1.py` and the
-three JSON files inside `mock_data-1.zip`. No repository checkout, dependency
-manifest, README, tests, or other application files were supplied. Statements
-about the existing implementation below are limited to that snapshot; an
-omitted file is not proof that it does not exist elsewhere.
+This document distinguishes the original single-file implementation from the
+modular Phase 1 migration. The original `agent-1.py` remains outside the
+project checkout and is unchanged until the migrated implementation is
+verified.
 
 The supplied script identifies the OpenAI Agents SDK (`agents`) and uses
 `gpt-4o`. The available evidence does not include installed package versions
@@ -190,11 +189,12 @@ The approved initial rules resolve those design details as follows:
   spending. Define net spending as expenses minus refunds.
 - Use inclusive date-range bounds. With no requested range, include all
   available records and report the date coverage represented by those records.
-- Initially use `current_month_spending` from the budget JSON as the spending
-  value for budget evaluation, and derive remaining budget as
-  `monthly_budget - current_month_spending`. Add a `YYYY-MM` budget period.
-  Reconcile the userId123 transaction total of `$180` against the stored
-  `$700` before changing the spending source.
+- Use transaction records as the source for calculated actual spending.
+  Budget JSON supplies the allocation and stored spending summary. Compare
+  them through a reconciliation result without modifying either dataset.
+  Report the userId123 `$180` versus `$700` difference as unresolved
+  data-quality information unless matching transaction metadata establishes
+  another scope.
 - Select the saved savings goal for the current user. Allow explicit
   user-provided target and current-savings values to override saved values;
   require the monthly contribution from the user. Round up to whole months

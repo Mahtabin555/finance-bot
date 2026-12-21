@@ -1,0 +1,171 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from financebot.models.budget import Budget
+from financebot.models.transaction import Transaction
+from financebot.services.budget_service import (
+    calculate_actual_spending,
+    evaluate_budget,
+    reconcile_budget,
+)
+
+
+def test_spending_within_budget() -> None:
+    budget = Budget(
+        monthly_budget="1000.00",
+        current_month_spending="700.00",
+        remaining_budget="300.00",
+        spending_percentage="70",
+    )
+
+    assert evaluate_budget(budget) == "on budget"
+
+
+def test_budget_exceeded() -> None:
+    budget = Budget(
+        monthly_budget="1000.00",
+        current_month_spending="1000.01",
+        remaining_budget="-0.01",
+        spending_percentage="100.001",
+    )
+
+    assert evaluate_budget(budget) == "over budget"
+
+
+def test_empty_spending_records_are_on_budget() -> None:
+    budget = Budget(
+        monthly_budget="1000.00",
+        current_month_spending="0",
+        remaining_budget="1000.00",
+        spending_percentage="0",
+    )
+
+    assert evaluate_budget(budget) == "on budget"
+
+
+def test_missing_budget_category_is_not_a_service_input() -> None:
+    budget = Budget(
+        monthly_budget="0",
+        current_month_spending="0",
+        remaining_budget="0",
+        spending_percentage="0",
+    )
+
+    assert evaluate_budget(budget) == "invalid"
+
+
+def test_matching_transaction_and_budget_totals() -> None:
+    budget = Budget(
+        monthly_budget="1000",
+        current_month_spending="180",
+        remaining_budget="820",
+        spending_percentage="18",
+    )
+    transactions = [
+        Transaction(date="2023-06-01", category="groceries", amount="50"),
+        Transaction(date="2023-06-02", category="entertainment", amount="30"),
+        Transaction(date="2023-06-05", category="utilities", amount="100"),
+    ]
+
+    reconciliation = reconcile_budget(budget, transactions)
+
+    assert reconciliation.status == "match"
+    assert reconciliation.calculated_spending == Decimal("180")
+    assert reconciliation.difference == Decimal("0")
+
+
+def test_mismatched_transaction_and_budget_totals() -> None:
+    budget = Budget(
+        monthly_budget="1000",
+        current_month_spending="700",
+        remaining_budget="300",
+        spending_percentage="70",
+    )
+    transactions = [
+        Transaction(date="2023-06-01", category="groceries", amount="50"),
+        Transaction(date="2023-06-02", category="entertainment", amount="30"),
+        Transaction(date="2023-06-05", category="utilities", amount="100"),
+    ]
+
+    reconciliation = reconcile_budget(budget, transactions)
+
+    assert reconciliation.status == "mismatch"
+    assert reconciliation.calculated_spending == Decimal("180")
+    assert reconciliation.stored_spending == Decimal("700")
+    assert reconciliation.difference == Decimal("520")
+
+
+def test_missing_transactions_are_reported_not_invented() -> None:
+    budget = Budget(
+        monthly_budget="1000",
+        current_month_spending="700",
+        remaining_budget="300",
+        spending_percentage="70",
+    )
+
+    reconciliation = reconcile_budget(budget, [])
+
+    assert reconciliation.status == "missing_transactions"
+    assert reconciliation.calculated_spending == Decimal("0")
+    assert reconciliation.difference == Decimal("700")
+
+
+def test_different_user_transaction_scope_is_isolated() -> None:
+    user_123_budget = Budget(
+        monthly_budget="1000",
+        current_month_spending="700",
+        remaining_budget="300",
+        spending_percentage="70",
+    )
+    user_456_budget = Budget(
+        monthly_budget="1500",
+        current_month_spending="820",
+        remaining_budget="680",
+        spending_percentage="54.67",
+    )
+    user_123 = [
+        Transaction(date="2023-06-01", category="groceries", amount="50"),
+        Transaction(date="2023-06-05", category="utilities", amount="100"),
+    ]
+    user_456 = [
+        Transaction(date="2023-06-03", category="transportation", amount="15.75"),
+        Transaction(date="2023-06-04", category="groceries", amount="82.40"),
+    ]
+
+    result_123 = reconcile_budget(user_123_budget, user_123)
+    result_456 = reconcile_budget(user_456_budget, user_456)
+
+    assert result_123.calculated_spending == Decimal("150")
+    assert result_456.calculated_spending == Decimal("98.15")
+
+
+def test_inclusive_date_range_differences() -> None:
+    transactions = [
+        Transaction(date="2023-06-01", category="groceries", amount="50"),
+        Transaction(date="2023-06-02", category="entertainment", amount="30"),
+        Transaction(date="2023-06-05", category="utilities", amount="100"),
+    ]
+
+    june_two = calculate_actual_spending(
+        transactions,
+        start_date=date(2023, 6, 2),
+        end_date=date(2023, 6, 5),
+    )
+
+    assert june_two == (
+        Decimal("130"),
+        2,
+        date(2023, 6, 2),
+        date(2023, 6, 5),
+    )
+
+
+def test_invalid_date_range_is_rejected() -> None:
+    with pytest.raises(ValueError, match="start_date"):
+        calculate_actual_spending(
+            [],
+            start_date=date(2023, 6, 5),
+            end_date=date(2023, 6, 1),
+        )
