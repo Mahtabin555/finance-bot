@@ -14,7 +14,10 @@ def build_budget_tools(repository: JsonRepository) -> list:
         """Determine whether a user is within the monthly budget."""
         budget = repository.load_budgets().get(user_id)
         if not budget:
-            return f"No budget data found for {user_id}."
+            return (
+                f"No budget is configured for {user_id}. Please configure a "
+                "monthly budget before budget evaluation."
+            )
 
         transactions = repository.load_transactions().get(user_id, [])
         reconciliation = reconcile_budget(budget, transactions)

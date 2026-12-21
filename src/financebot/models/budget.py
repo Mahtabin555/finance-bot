@@ -11,7 +11,7 @@ class Budget(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    monthly_budget: Decimal = Field(ge=0)
+    monthly_budget: Decimal = Field(gt=0)
     current_month_spending: Decimal = Field(ge=0)
     remaining_budget: Decimal
     spending_percentage: Decimal = Field(ge=0)
@@ -25,15 +25,14 @@ class Budget(BaseModel):
                 "current_month_spending"
             )
 
-        if self.monthly_budget > 0:
-            expected_percentage = (
-                self.current_month_spending / self.monthly_budget * Decimal("100")
+        expected_percentage = (
+            self.current_month_spending / self.monthly_budget * Decimal("100")
+        )
+        if abs(self.spending_percentage - expected_percentage) > Decimal("0.01"):
+            raise ValueError(
+                "spending_percentage must match current_month_spending "
+                "divided by monthly_budget"
             )
-            if abs(self.spending_percentage - expected_percentage) > Decimal("0.01"):
-                raise ValueError(
-                    "spending_percentage must match current_month_spending "
-                    "divided by monthly_budget"
-                )
 
         return self
 

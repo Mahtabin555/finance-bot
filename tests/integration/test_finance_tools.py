@@ -73,6 +73,23 @@ def test_budget_tool_output_is_understandable() -> None:
     )
 
 
+def test_budget_tool_requests_configuration_when_budget_is_missing(
+    tmp_path,
+) -> None:
+    (tmp_path / "user_budget.json").write_text(
+        json.dumps({"users": {}}),
+        encoding="utf-8",
+    )
+    tool = build_budget_tools(JsonRepository(tmp_path))[0]
+
+    result = invoke_tool(tool, {"user_id": "userId123"})
+
+    assert result == (
+        "No budget is configured for userId123. Please configure a monthly "
+        "budget before budget evaluation."
+    )
+
+
 def test_savings_tool_output_is_understandable() -> None:
     tool = build_savings_tools()[0]
 
