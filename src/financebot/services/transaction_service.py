@@ -5,6 +5,15 @@ from decimal import Decimal
 from financebot.models.transaction import Transaction
 
 
+def _spending_amount(transaction: Transaction) -> Decimal:
+    """Apply legacy and future transaction types to spending calculations."""
+    if transaction.transaction_type == "refund":
+        return -transaction.amount
+    if transaction.transaction_type in {"expense"}:
+        return transaction.amount
+    return Decimal("0")
+
+
 def summarize_transactions(
     transactions: list[Transaction],
 ) -> tuple[int, Decimal]:
@@ -21,7 +30,7 @@ def analyze_category_spending(
     normalized_category = category.strip().lower()
     return sum(
         (
-            transaction.amount
+            _spending_amount(transaction)
             for transaction in transactions
             if transaction.category.lower() == normalized_category
         ),
