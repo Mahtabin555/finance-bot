@@ -35,9 +35,8 @@ finance-bot/
 └── README.md
 ```
 
-This scaffold now contains the listed directories and starter files. The
-application logic from the supplied script has not been migrated; the
-original script and archive remain outside the project folder.
+The Phase 1 migration now uses the listed source directories incrementally.
+The original script remains outside the project folder and is unchanged.
 
 ## Approved technology and behavior direction
 
@@ -64,10 +63,11 @@ plain JSON parsing, floats, and no declared Python or dependency versions.
   refunds separately, exclude income from spending, and define net spending as
   expenses minus refunds. Date bounds are inclusive. By default, use all
   available records and report their date coverage.
-- **Budget:** Initially use `current_month_spending` from the budget JSON and
-  derive remaining as `monthly_budget - current_month_spending`. Add a
-  `YYYY-MM` budget period. Reconcile the userId123 `$180` transaction total
-  against the stored `$700` spending before switching the source.
+- **Budget:** Transaction records are the source for calculated actual spending.
+  Budget JSON supplies allocation and stored-summary values. A reconciliation
+  result compares the transaction total with `current_month_spending`,
+  preserves both values, and reports a match, mismatch, missing transactions,
+  or an empty date range without modifying JSON.
 
 Some implementation details remain open below. In particular, the supplied
 transaction records do not identify their type, and the budget file's
@@ -228,24 +228,23 @@ contributions, not a 2.0-month estimate.
 positive numeric amounts, but no transaction type. They do not establish how
 to separate income, expenses, and refunds or define a date-filter default.
 
-**Solution:** Add an explicit type for income, expense, or refund. Classify
-the supplied category examples as expenses. Show expenses and refunds
-separately, exclude income from spending, and define net spending as expenses
-minus refunds. Date bounds are inclusive; with no requested range, include all
-available records and report their date coverage. Initially use
-`current_month_spending` from the budget JSON and derive remaining as
-`monthly_budget - current_month_spending`, rather than trusting the stored
-`remaining_budget` field. Add a `YYYY-MM` budget period.
+**Solution:** The supplied category examples remain positive transaction
+amounts because the mock records do not identify income, expense, or refund.
+Date bounds are inclusive; with no requested range, include all available
+records and report their date coverage. Use transaction-derived spending as
+actual spending and compare it with `current_month_spending` without
+overwriting either value. Derive displayed remaining budget from the
+authoritative calculated spending minus the monthly allocation.
 
 **Why it helps:** Clear rules prevent an architecture refactor from quietly
 changing what an existing total means.
 
 **Trade-off/example:** UserId123's three transaction amounts total `$180`,
 while the budget file says `current_month_spending` is `$700`; the data does
-not establish whether the transaction list is incomplete, from another
-period, or unrelated to that budget. Keep the budget JSON value as the initial
-source and reconcile the discrepancy before switching to transaction-derived
-spending. The supplied dates are date-only strings, so no timezone policy is
+not establish whether `$700` includes missing transactions, another period,
+or a different scope. The reconciliation result reports a `$520` mismatch
+and an unresolved data-quality status. It does not invent records or rewrite
+JSON. The supplied dates are date-only strings, so no timezone policy is
 currently implied.
 
 ## API-key and error-handling guidance

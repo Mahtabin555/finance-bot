@@ -9,13 +9,13 @@ description = "Educational finance assistant scaffold"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "openai-agents",
-    "pydantic",
+    "openai-agents==0.28.0",
+    "pydantic>=2.14.4,<3",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest",
+    "pytest>=9.2,<10",
 ]
 
 [tool.setuptools.packages.find]

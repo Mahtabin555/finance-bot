@@ -1,0 +1,98 @@
+"""Read and validate FinanceBot JSON datasets."""
+
+import json
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from financebot.models.budget import Budget
+from financebot.models.savings_goal import SavingsGoal
+from financebot.models.transaction import Transaction
+
+
+class RepositoryDataError(Exception):
+    """Raised when a mock JSON dataset cannot be read or validated."""
+
+
+class JsonRepository:
+    """Load the supplied JSON data through validated Pydantic models."""
+
+    def __init__(self, data_dir: Path | str | None = None) -> None:
+        if data_dir is None:
+            project_root = Path(__file__).resolve().parents[3]
+            data_dir = project_root / "data" / "mock_data"
+        self.data_dir = Path(data_dir)
+
+    def load_transactions(self) -> dict[str, list[Transaction]]:
+        raw_users = self._load_users("user_transactions.json")
+        transactions: dict[str, list[Transaction]] = {}
+
+        for user_id, records in raw_users.items():
+            if not isinstance(records, list):
+                raise RepositoryDataError(
+                    f"Invalid transaction data for {user_id}: expected a list."
+                )
+            try:
+                transactions[user_id] = [
+                    Transaction.model_validate(record) for record in records
+                ]
+            except ValidationError as exc:
+                raise RepositoryDataError(
+                    f"Invalid transaction record for {user_id}: {exc}"
+                ) from exc
+
+        return transactions
+
+    def load_budgets(self) -> dict[str, Budget]:
+        raw_users = self._load_users("user_budget.json")
+        budgets: dict[str, Budget] = {}
+
+        for user_id, record in raw_users.items():
+            try:
+                budgets[user_id] = Budget.model_validate(record)
+            except ValidationError as exc:
+                raise RepositoryDataError(
+                    f"Invalid budget record for {user_id}: {exc}"
+                ) from exc
+
+        return budgets
+
+    def load_savings_goals(self) -> dict[str, SavingsGoal]:
+        raw_users = self._load_users("savings_goals.json")
+        goals: dict[str, SavingsGoal] = {}
+
+        for user_id, record in raw_users.items():
+            try:
+                goals[user_id] = SavingsGoal.model_validate(record)
+            except ValidationError as exc:
+                raise RepositoryDataError(
+                    f"Invalid savings-goal record for {user_id}: {exc}"
+                ) from exc
+
+        return goals
+
+    def _load_users(self, filename: str) -> dict[str, Any]:
+        path = self.data_dir / filename
+        try:
+            with path.open("r", encoding="utf-8") as file:
+                data = json.load(
+                    file,
+                    parse_float=Decimal,
+                    parse_int=Decimal,
+                )
+        except FileNotFoundError as exc:
+            raise RepositoryDataError(f"Missing JSON dataset: {path}") from exc
+        except json.JSONDecodeError as exc:
+            raise RepositoryDataError(
+                f"Malformed JSON dataset {path}: line {exc.lineno}, "
+                f"column {exc.colno}"
+            ) from exc
+
+        if not isinstance(data, dict) or not isinstance(data.get("users"), dict):
+            raise RepositoryDataError(
+                f"Invalid JSON dataset {path}: expected a 'users' object."
+            )
+
+        return data["users"]

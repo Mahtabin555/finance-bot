@@ -15,5 +15,5 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Run tests
         run: python -m pytest
-      - name: Check documented module command
+      - name: Check documented module command without a live API call
         run: python -m financebot.main

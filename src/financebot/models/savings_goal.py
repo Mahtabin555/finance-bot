@@ -1,0 +1,18 @@
+"""Validated savings-goal data model."""
+
+from datetime import date
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class SavingsGoal(BaseModel):
+    """A user's saved mock savings goal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    goal_name: str = Field(min_length=1)
+    target_amount: Decimal = Field(ge=0)
+    current_savings: Decimal = Field(ge=0)
+    deadline: date
+    progress_percentage: Decimal = Field(ge=0)
