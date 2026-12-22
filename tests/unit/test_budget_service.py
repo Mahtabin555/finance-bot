@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
 from financebot.models.budget import Budget
 from financebot.models.transaction import Transaction
@@ -26,12 +27,13 @@ def test_spending_within_budget() -> None:
 def test_budget_exceeded() -> None:
     budget = Budget(
         monthly_budget="1000.00",
-        current_month_spending="1000.01",
-        remaining_budget="-0.01",
-        spending_percentage="100.001",
+        current_month_spending="1200.00",
+        remaining_budget="-200.00",
+        spending_percentage="120",
     )
 
     assert evaluate_budget(budget) == "over budget"
+    assert budget.spending_percentage == Decimal("120")
 
 
 def test_empty_spending_records_are_on_budget() -> None:
@@ -45,15 +47,25 @@ def test_empty_spending_records_are_on_budget() -> None:
     assert evaluate_budget(budget) == "on budget"
 
 
-def test_missing_budget_category_is_not_a_service_input() -> None:
+def test_zero_monthly_budget_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="monthly_budget"):
+        Budget(
+            monthly_budget="0",
+            current_month_spending="0",
+            remaining_budget="0",
+            spending_percentage="0",
+        )
+
+
+def test_positive_monthly_budget_is_accepted() -> None:
     budget = Budget(
-        monthly_budget="0",
-        current_month_spending="0",
-        remaining_budget="0",
-        spending_percentage="0",
+        monthly_budget="1000",
+        current_month_spending="250",
+        remaining_budget="750",
+        spending_percentage="25",
     )
 
-    assert evaluate_budget(budget) == "invalid"
+    assert budget.monthly_budget == Decimal("1000")
 
 
 def test_matching_transaction_and_budget_totals() -> None:

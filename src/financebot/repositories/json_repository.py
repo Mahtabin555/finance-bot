@@ -59,6 +59,19 @@ class JsonRepository:
 
         return budgets
 
+    def load_budget(self, user_id: str) -> Budget | None:
+        """Load one user's budget without validating unrelated user records."""
+        raw_users = self._load_users("user_budget.json")
+        if user_id not in raw_users:
+            return None
+
+        try:
+            return Budget.model_validate(raw_users[user_id])
+        except ValidationError as exc:
+            raise RepositoryDataError(
+                f"Invalid budget record for {user_id}: {exc}"
+            ) from exc
+
     def load_savings_goals(self) -> dict[str, SavingsGoal]:
         raw_users = self._load_users("savings_goals.json")
         goals: dict[str, SavingsGoal] = {}

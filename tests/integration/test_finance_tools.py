@@ -73,6 +73,77 @@ def test_budget_tool_output_is_understandable() -> None:
     )
 
 
+def test_budget_tool_requests_configuration_when_budget_is_missing(
+    tmp_path,
+) -> None:
+    (tmp_path / "user_budget.json").write_text(
+        json.dumps(
+            {
+                "users": {
+                    "userId456": {
+                        "monthly_budget": 0,
+                        "current_month_spending": 0,
+                        "remaining_budget": 0,
+                        "spending_percentage": 0,
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    tool = build_budget_tools(JsonRepository(tmp_path))[0]
+
+    result = invoke_tool(tool, {"user_id": "userId123"})
+
+    assert result == (
+        "No budget is configured for userId123. Please configure a monthly "
+        "budget before budget evaluation."
+    )
+
+
+def test_budget_tool_reports_transaction_derived_overspending(
+    tmp_path,
+) -> None:
+    (tmp_path / "user_budget.json").write_text(
+        json.dumps(
+            {
+                "users": {
+                    "userId123": {
+                        "monthly_budget": 1000,
+                        "current_month_spending": 700,
+                        "remaining_budget": 300,
+                        "spending_percentage": 70,
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "user_transactions.json").write_text(
+        json.dumps(
+            {
+                "users": {
+                    "userId123": [
+                        {
+                            "date": "2026-12-01",
+                            "category": "groceries",
+                            "amount": 1200,
+                            "transaction_type": "expense",
+                        }
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    tool = build_budget_tools(JsonRepository(tmp_path))[0]
+
+    result = invoke_tool(tool, {"user_id": "userId123"})
+
+    assert "You are currently over budget." in result
+    assert "calculated actual spending is $1200.00" in result
+
+
 def test_savings_tool_output_is_understandable() -> None:
     tool = build_savings_tools()[0]
 
