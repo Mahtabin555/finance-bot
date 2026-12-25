@@ -12,10 +12,10 @@ adapters read repository data, while calculation services are deterministic
 functions. Phase 2 needs persistent transaction CRUD and user-scoped access
 without changing the four existing AI tools or adding a runtime dependency.
 
-The transaction fixtures contain only date, category, and amount. They do not
-identify transaction type, currency, or a natural duplicate key. The
-implementation must retain the established sums rather than infer new
-financial semantics.
+The transaction fixtures contain date, category, and amount, but no explicit
+type, currency, or natural duplicate key. Phase 1 defines legacy records as
+expenses and supports typed expense, income, refund, transfer, and adjustment
+records. Phase 2 must persist that type without changing the mock fixtures.
 
 ## Decision
 
@@ -35,7 +35,8 @@ financial semantics.
    authentication.
 7. Use `PRAGMA user_version` for ordered schema migrations. The first
    migration creates users, transactions, budgets, savings goals, constraints,
-   and a user/date transaction index.
+   and a user/date transaction index. A second migration adds transaction type
+   with an `expense` default so version 1 data remains valid.
 8. Provide an explicit JSON importer that validates through the existing
    models, imports all records atomically, and refuses a database containing
    any records.
@@ -73,6 +74,6 @@ financial semantics.
 - Tests use temporary database files and do not write into project fixtures.
 - The repository enforces ownership only when callers provide the user ID.
   Authentication and trusted identity mapping remain future work.
-- Current financial calculations continue to treat every supplied amount as
-  spending because transaction type is absent. Adding income/transfer/refund
-  semantics requires a separate data-model and fixture decision.
+- Current calculations use the existing transaction-type policy. Legacy
+  fixture records default to expenses; no type values are invented in the
+  source JSON.

@@ -20,7 +20,7 @@ from financebot.repositories.errors import (
 )
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _MIGRATION_1 = (
     """
@@ -63,6 +63,21 @@ _MIGRATION_1 = (
     )
     """,
 )
+
+_MIGRATION_2 = (
+    """
+    ALTER TABLE transactions
+    ADD COLUMN transaction_type TEXT NOT NULL DEFAULT 'expense'
+        CHECK(transaction_type IN (
+            'expense', 'income', 'refund', 'transfer', 'adjustment'
+        ))
+    """,
+)
+
+_MIGRATIONS = {
+    1: _MIGRATION_1,
+    2: _MIGRATION_2,
+}
 
 
 class SQLiteRepository:
@@ -116,20 +131,24 @@ class SQLiteRepository:
                     f"Database schema version {version} is newer than the "
                     f"supported version {SCHEMA_VERSION}."
                 )
-            if version == SCHEMA_VERSION:
-                return
-            if version != 0:
-                raise RuntimeError(f"No migration is available from schema {version}.")
+            while version < SCHEMA_VERSION:
+                target_version = version + 1
+                migration = _MIGRATIONS.get(target_version)
+                if migration is None:
+                    raise RuntimeError(
+                        f"No migration is available from schema {version}."
+                    )
 
-            connection.execute("BEGIN IMMEDIATE")
-            try:
-                for statement in _MIGRATION_1:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-                connection.commit()
-            except BaseException:
-                connection.rollback()
-                raise
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    for statement in migration:
+                        connection.execute(statement)
+                    connection.execute(f"PRAGMA user_version = {target_version}")
+                    connection.commit()
+                except BaseException:
+                    connection.rollback()
+                    raise
+                version = target_version
 
     @staticmethod
     def _validate_user_id(user_id: str) -> None:
@@ -155,6 +174,7 @@ class SQLiteRepository:
             date=date.fromisoformat(row["transaction_date"]),
             category=row["category"],
             amount=Decimal(row["amount"]),
+            transaction_type=row["transaction_type"],
         )
 
     def get_transactions(self, user_id: str) -> list[Transaction]:
@@ -162,7 +182,8 @@ class SQLiteRepository:
         with self._connection() as connection:
             rows = connection.execute(
                 """
-                SELECT id, version, transaction_date, category, amount
+                SELECT id, version, transaction_date, category, amount,
+                    transaction_type
                 FROM transactions
                 WHERE user_id = ?
                 ORDER BY transaction_date, id
@@ -180,7 +201,8 @@ class SQLiteRepository:
         with self._connection() as connection:
             row = connection.execute(
                 """
-                SELECT id, version, transaction_date, category, amount
+                SELECT id, version, transaction_date, category, amount,
+                    transaction_type
                 FROM transactions
                 WHERE user_id = ? AND id = ?
                 """,
@@ -203,8 +225,9 @@ class SQLiteRepository:
                 connection.execute(
                     """
                     INSERT INTO transactions
-                        (user_id, id, transaction_date, category, amount, version)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                        (user_id, id, transaction_date, category, amount, version,
+                         transaction_type)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         user_id,
@@ -213,6 +236,7 @@ class SQLiteRepository:
                         validated.category,
                         str(validated.amount),
                         validated.version,
+                        validated.transaction_type,
                     ),
                 )
         except sqlite3.IntegrityError as exc:
@@ -255,7 +279,8 @@ class SQLiteRepository:
             cursor = connection.execute(
                 """
                 UPDATE transactions
-                SET transaction_date = ?, category = ?, amount = ?, version = ?
+                SET transaction_date = ?, category = ?, amount = ?, version = ?,
+                    transaction_type = ?
                 WHERE user_id = ? AND id = ? AND version = ?
                 """,
                 (
@@ -263,6 +288,7 @@ class SQLiteRepository:
                     validated.category,
                     str(validated.amount),
                     next_version,
+                    validated.transaction_type,
                     user_id,
                     str(transaction_id),
                     expected_version,
@@ -449,8 +475,9 @@ class SQLiteRepository:
                     connection.execute(
                         """
                         INSERT INTO transactions
-                            (user_id, id, transaction_date, category, amount, version)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                            (user_id, id, transaction_date, category, amount, version,
+                             transaction_type)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             user_id,
@@ -459,6 +486,7 @@ class SQLiteRepository:
                             item.category,
                             str(item.amount),
                             item.version,
+                            item.transaction_type,
                         ),
                     )
             for user_id, item in checked_budgets.items():

@@ -3,8 +3,8 @@
 from agents import function_tool
 
 from financebot.repositories.protocols import FinanceRepository
-from financebot.services.finance_service import FinanceService
 from financebot.services.budget_service import evaluate_budget, reconcile_budget
+from financebot.services.finance_service import FinanceService
 
 
 def build_budget_tools(repository: FinanceRepository) -> list:
@@ -15,16 +15,25 @@ def build_budget_tools(repository: FinanceRepository) -> list:
     def evaluate_monthly_budget(user_id: str) -> str:
         """Determine whether a user is within the monthly budget."""
         budget = service.get_budget(user_id)
-        if not budget:
-            return f"No budget data found for {user_id}."
-
-        transactions = service.get_transactions(user_id)
-        if not transactions:
+        if budget is None:
             return (
-                f"Your budget status for {user_id} cannot be determined because "
-                "no transaction records are available."
+                f"No budget is configured for {user_id}. Please configure a "
+                "monthly budget before budget evaluation."
             )
+        transactions = service.get_transactions(user_id)
         reconciliation = reconcile_budget(budget, transactions)
+        if reconciliation.status == "missing_transactions":
+            return (
+                f"Budget evaluation is unavailable for {user_id}: actual "
+                "spending is unknown because no transaction records are available."
+            )
+        if reconciliation.status == "no_transactions_in_range":
+            return (
+                f"Budget evaluation is unavailable for {user_id}: actual "
+                "spending is unknown because no transactions fall within the "
+                "selected date range."
+            )
+
         status = evaluate_budget(
             budget,
             actual_spending=reconciliation.calculated_spending,
@@ -42,17 +51,8 @@ def build_budget_tools(repository: FinanceRepository) -> list:
                 f"${reconciliation.difference:.2f}. "
                 "This is an unresolved data-quality discrepancy: the mock "
                 "transaction data has no scope or currency metadata to explain "
-                "the difference."
-            )
-        elif reconciliation.status == "missing_transactions":
-            result += (
-                " Reconciliation: no transaction records are available for this "
-                "user, so actual spending cannot be calculated."
-            )
-        elif reconciliation.status == "no_transactions_in_range":
-            result += (
-                " Reconciliation: no transaction records fall within the requested "
-                "date range."
+                "the difference. This report assumes the supplied mock records "
+                "are USD for the intended reporting period."
             )
         else:
             result += (

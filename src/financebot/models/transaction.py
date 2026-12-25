@@ -2,9 +2,19 @@
 
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+TransactionType = Literal[
+    "expense",
+    "income",
+    "refund",
+    "transfer",
+    "adjustment",
+]
 
 
 class Transaction(BaseModel):
@@ -15,15 +25,17 @@ class Transaction(BaseModel):
     date: date
     category: str = Field(min_length=1)
     amount: Decimal = Field(ge=0)
+    transaction_type: TransactionType = "expense"
     id: UUID = Field(default_factory=uuid4)
     version: int = Field(default=1, ge=1)
 
     @field_validator("category")
     @classmethod
-    def category_must_not_be_blank(cls, category: str) -> str:
-        if not category.strip():
+    def category_must_not_be_blank(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
             raise ValueError("category must not be blank")
-        return category
+        return normalized
 
     @field_validator("amount")
     @classmethod

@@ -4,11 +4,12 @@
 
 ## Investigation findings
 
-FinanceBot currently composes `JsonRepository` in its agent and tool setup.
-Tools read whole JSON datasets, while calculation services are pure functions.
-The transaction model has date, category, and `Decimal` amount fields, but no
-identity or transaction-type field. The four existing tool names and their
-formatting are covered by SDK integration tests.
+Before Phase 2, FinanceBot composed `JsonRepository` in its agent and tool
+setup. The base branch also introduced typed transaction calculations:
+legacy JSON records default to expenses, while explicit expense, income,
+refund, transfer, and adjustment values are supported. The fixtures still
+omit type values. The four existing tool names remain covered by SDK
+integration tests.
 
 Confirmed Phase 1 issues:
 
@@ -16,9 +17,8 @@ Confirmed Phase 1 issues:
   it does append a warning, but the status itself is unsupported.
 - The JSON repository validates every user's transactions even when a tool
   requests only one user.
-- Transaction-type handling cannot be verified from the current schema or
-  fixtures: they contain no income/transfer/refund marker. Do not invent one
-  during this persistence change.
+- The fixtures contain no explicit transaction type. Preserve their legacy
+  expense default and persist explicit types without changing the fixtures.
 - The budget service does not import the private helper mentioned in the
   preflight.
 
@@ -31,13 +31,15 @@ confirmed the actual baseline: 32 tests pass.
 1. **Repository contract and models**
    - Add a `FinanceRepository` protocol and focused repository exceptions.
    - Give transactions UUID identity and a positive version for stale-write
-     detection; keep the fixture fields valid without requiring fixture edits.
+     detection; persist the optional transaction type while keeping fixture
+     fields valid without requiring fixture edits.
    - Add user-scoped read and CRUD operations. Preserve existing JSON load
      methods as compatibility helpers.
 2. **SQLite storage**
    - Implement SQLite with `sqlite3`, per-operation connections, foreign keys,
      parameterized SQL, indexed user/date lookups, and explicit schema version
-     migrations through `PRAGMA user_version`.
+     migrations through `PRAGMA user_version`, including a legacy-safe
+     transaction-type migration.
    - Store `Decimal` values as canonical text and dates as ISO-8601 strings.
    - Implement ownership checks, duplicate-ID rejection, and optimistic
      version checks in the repository.

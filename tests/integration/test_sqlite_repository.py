@@ -34,7 +34,7 @@ def transaction(**changes) -> Transaction:
 
 def test_transaction_persists_exactly_after_reopening_database(tmp_path) -> None:
     database_path = tmp_path / "finance.sqlite3"
-    original = transaction()
+    original = transaction(transaction_type="refund")
     SQLiteRepository(database_path).create_transaction("alice", original)
 
     reopened = SQLiteRepository(database_path)
@@ -168,6 +168,63 @@ def test_schema_is_versioned_and_foreign_keys_are_enabled(tmp_path) -> None:
 
     assert version == SCHEMA_VERSION
     assert foreign_keys == 1
+
+
+def test_schema_v1_migrates_existing_transactions_as_expenses(tmp_path) -> None:
+    database_path = tmp_path / "legacy.sqlite3"
+    transaction_id = uuid4()
+    with sqlite3.connect(database_path) as connection:
+        connection.executescript(
+            """
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE users (
+                user_id TEXT PRIMARY KEY CHECK(length(trim(user_id)) > 0)
+            );
+            CREATE TABLE transactions (
+                user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                id TEXT NOT NULL,
+                transaction_date TEXT NOT NULL,
+                category TEXT NOT NULL CHECK(length(trim(category)) > 0),
+                amount TEXT NOT NULL,
+                version INTEGER NOT NULL CHECK(version > 0),
+                PRIMARY KEY (user_id, id)
+            );
+            CREATE INDEX idx_transactions_user_date
+                ON transactions(user_id, transaction_date);
+            CREATE TABLE budgets (
+                user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+                monthly_budget TEXT NOT NULL,
+                current_month_spending TEXT NOT NULL,
+                remaining_budget TEXT NOT NULL,
+                spending_percentage TEXT NOT NULL
+            );
+            CREATE TABLE savings_goals (
+                user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+                goal_name TEXT NOT NULL,
+                target_amount TEXT NOT NULL,
+                current_savings TEXT NOT NULL,
+                deadline TEXT NOT NULL,
+                progress_percentage TEXT NOT NULL
+            );
+            INSERT INTO users(user_id) VALUES ('alice');
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO transactions
+                (user_id, id, transaction_date, category, amount, version)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            ("alice", str(transaction_id), "2023-06-01", "groceries", "5.50", 1),
+        )
+        connection.execute("PRAGMA user_version = 1")
+
+    repository = SQLiteRepository(database_path)
+
+    migrated = repository.get_transaction("alice", transaction_id)
+    assert migrated is not None
+    assert migrated.amount == Decimal("5.50")
+    assert migrated.transaction_type == "expense"
 
 
 def test_import_snapshot_rolls_back_partial_duplicate_import(tmp_path) -> None:

@@ -3,14 +3,14 @@
 from decimal import Decimal
 
 from financebot.models.transaction import Transaction
+from financebot.services.financial_calculations import calculate_spending_total
 
 
 def summarize_transactions(
     transactions: list[Transaction],
 ) -> tuple[int, Decimal]:
-    """Count transactions and sum their amounts."""
-    total = sum((transaction.amount for transaction in transactions), Decimal("0"))
-    return len(transactions), total
+    """Count transaction records and return net spending."""
+    return len(transactions), calculate_spending_total(transactions)
 
 
 def analyze_category_spending(
@@ -19,11 +19,8 @@ def analyze_category_spending(
 ) -> Decimal:
     """Sum transactions whose category matches case-insensitively."""
     normalized_category = category.strip().lower()
-    return sum(
-        (
-            transaction.amount
-            for transaction in transactions
-            if transaction.category.lower() == normalized_category
-        ),
-        Decimal("0"),
+    return calculate_spending_total(
+        transaction
+        for transaction in transactions
+        if transaction.category.lower() == normalized_category
     )

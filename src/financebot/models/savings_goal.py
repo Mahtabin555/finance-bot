@@ -15,7 +15,7 @@ class SavingsGoal(BaseModel):
     target_amount: Decimal = Field(ge=0)
     current_savings: Decimal = Field(ge=0)
     deadline: date
-    progress_percentage: Decimal = Field(ge=0)
+    progress_percentage: Decimal = Field(ge=0, le=100)
 
     @field_validator(
         "target_amount",

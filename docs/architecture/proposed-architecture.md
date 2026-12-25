@@ -45,9 +45,9 @@ The following choices describe the modular implementation and its current
 direction.
 
 - Storage composition and persistence are implemented as described here.
-  Savings-goal defaults and transaction-type semantics below remain proposed
-  financial behavior; the current model has no transaction type and the
-  savings tool still accepts values as arguments.
+  Saved savings-goal defaults remain proposed behavior; the savings tool still
+  accepts values as arguments. Transaction-type fields and calculations are
+  implemented, with legacy mock records defaulting to expenses.
 
 - **Language:** Python 3.12.
 - **AI:** OpenAI Agents SDK `openai-agents==0.28.0`, retaining the existing
@@ -62,10 +62,10 @@ direction.
 - **Savings (proposed):** Read the selected goal from saved data, allow
   user-provided values to override saved values, report whole monthly
   contributions rounded up, and exclude interest and fees initially.
-- **Transactions (current behavior):** Sum all supplied positive amounts as
-  spending. Date bounds are inclusive. By default, use all available records
-  and report their date coverage. Transaction-type classification is proposed
-  but cannot be represented until the model and data define those types.
+- **Transactions (current behavior):** Expenses increase spending, refunds
+  reduce it, and income, transfers, and adjustments are excluded. Net spending
+  is clamped to zero. Legacy JSON records default to expenses. Date bounds are
+  inclusive; by default, include all available records and report coverage.
 - **Budget:** Transaction records are the source for calculated actual spending.
   Budget JSON supplies allocation and stored-summary values. A reconciliation
   result compares the transaction total with `current_month_spending`,
@@ -228,15 +228,16 @@ contributions, not a 2.0-month estimate.
 ### Decide transaction and budget semantics
 
 **Problem:** The supplied transaction records have dates, categories, and
-positive numeric amounts, but no transaction type. They do not establish how
-to separate income, expenses, and refunds or define a date-filter default.
+positive numeric amounts, but no transaction type. The model defaults those
+legacy records to expenses; typed records distinguish income, expenses,
+refunds, transfers, and adjustments.
 
-**Solution:** The supplied category examples remain positive transaction
-amounts because the mock records do not identify income, expense, or refund.
-Date bounds are inclusive; with no requested range, include all available
-records and report their date coverage. Use transaction-derived spending as
-actual spending and compare it with `current_month_spending` without
-overwriting either value. Derive displayed remaining budget from the
+**Solution:** The supplied category examples default to expenses because the
+mock records do not identify their type. Typed records apply the net spending
+policy. Date bounds are inclusive; with no requested range, include all
+available records and report their date coverage. Use transaction-derived
+spending as actual spending and compare it with `current_month_spending`
+without overwriting either value. Derive displayed remaining budget from the
 authoritative calculated spending minus the monthly allocation.
 
 **Why it helps:** Clear rules prevent an architecture refactor from quietly

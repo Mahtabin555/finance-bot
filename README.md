@@ -50,6 +50,8 @@ Copy-Item .env.example .env
 
 Set `OPENAI_API_KEY` in your environment or local `.env` setup. Never commit
 the key. Unit and integration tests do not use the API.
+The application loads `.env` at startup without overriding an existing exported
+`OPENAI_API_KEY`.
 
 ```powershell
 $env:OPENAI_API_KEY = "your-api-key-here"
@@ -91,18 +93,27 @@ queries synchronously.
 - `evaluate_monthly_budget(user_id)`
 - `calculate_savings_timeline(current_savings, savings_goal, monthly_contribution)`
 
-The transaction and category tools sum stored transaction amounts; category
-matching remains case-insensitive. The budget tool calculates actual spending
-from that user's transaction records and compares it with `monthly_budget`.
-It also compares the transaction total with the stored `current_month_spending`
-summary and reports reconciliation differences. When no transaction records
-exist, it does not claim the user is on budget. The savings tool retains the
-original fractional-month estimate and formats it to one decimal place.
+The transaction summary, category, and budget calculations share a net
+spending policy: expenses increase spending, refunds reduce it, and income,
+transfers, and adjustments are excluded. Net spending is not reported below
+zero. Legacy transactions without a type are treated as expenses; adjustments
+are excluded until their financial meaning is defined. Category matching
+remains case-insensitive. The budget tool calculates actual spending from that
+user's transaction records and compares it with `monthly_budget`.
+It also compares the transaction total with the budget JSON's stored
+`current_month_spending` summary and reports reconciliation differences.
+Currency and reporting-period fields are not present in the supplied JSON.
+The Phase 1 implementation therefore describes both sources as assuming USD
+for the intended mock reporting period, but it does not infer or invent scope
+metadata that the datasets do not provide.
+The savings tool calculates the original fractional-month estimate and
+formats it to one decimal place.
 
 Transaction CRUD is available through `FinanceService` and the repository
 contract. Each transaction has a UUID and version; updates require the
 expected version, and repository reads/updates/deletes are scoped by user ID.
-This is data-layer ownership enforcement, not authentication.
+The transaction type is also persisted. This is data-layer ownership
+enforcement, not authentication.
 
 ## Tests
 
@@ -119,11 +130,10 @@ OpenAI calls.
 
 Transaction-derived spending uses inclusive date bounds. When no range is
 provided, all available records for the selected user are included, and the
-coverage dates are reported by the reconciliation result. All positive mock
-amounts are treated as spending because the supplied JSON has no
-income, expense, refund, or currency fields. Phase 2 preserves that existing
-behavior; transaction-type rules remain undefined until the data model
-provides those fields.
+coverage dates are reported by the reconciliation result. The supplied
+transaction fixture contains only positive amounts and no type field, so those
+legacy records default to expenses. Typed records apply the net spending rules
+described below.
 
 For `userId123`, the transaction records sum to `$180.00`, while
 `user_budget.json` says `current_month_spending` is `$700.00`. The transaction
@@ -132,6 +142,29 @@ difference remains an unresolved data-quality discrepancy because the mock
 data contains no scope or currency metadata that establishes whether `$700`
 represents missing transactions, a broader period, or a different calculation.
 No dataset is modified or invented to force a match.
+If a user has no transaction records, actual spending is unknown and the
+budget tool does not return an on-budget or over-budget conclusion.
+
+The supplied datasets do not state their currency or reporting period. Phase 1
+uses `$`/USD only as a display assumption for the mock data and never adds
+currency or month fields to the JSON. Therefore, the `$180` versus `$700`
+comparison is a numerical discrepancy report, not proof both values cover the
+same currency or reporting period.
+
+## Transaction type semantics
+
+The Pydantic transaction model supports legacy expense records and typed
+`expense`, `income`, `refund`, `transfer`, and `adjustment` transaction types.
+Legacy records without a type remain expenses. Spending calculations:
+
+- Add expenses.
+- Reduce spending for refunds.
+- Exclude income and transfers.
+- Exclude adjustments until their semantics are defined.
+
+The SQLite schema stores the transaction type. Version 2 adds the column with a
+legacy-safe `expense` default, so existing version 1 databases migrate without
+losing records. Current mock records retain the legacy expense behavior.
 
 ## Phase boundaries
 

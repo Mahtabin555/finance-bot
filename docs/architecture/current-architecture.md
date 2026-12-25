@@ -34,14 +34,15 @@ database connections.
 `SQLiteRepository` uses Python's built-in `sqlite3` module. Its path comes from
 `FINANCEBOT_DB_PATH`, or defaults to `data/financebot.sqlite3`. It opens a
 connection per operation, enables foreign keys on each connection, and uses
-parameterized statements. The initial schema includes users, transactions,
-budgets, and savings goals. `PRAGMA user_version` tracks schema migrations.
+parameterized statements. The schema includes users, transactions, budgets,
+and savings goals. `PRAGMA user_version` tracks schema migrations; version 2
+adds transaction type with an `expense` default for records from version 1.
 
 Transaction money is stored as decimal text, not SQLite floating-point values;
-dates use ISO-8601 text. Transactions have UUID identifiers and an integer
-version. Reads, updates, and deletes include both user ID and transaction ID.
-Updates compare the expected version and increment it, so a stale record
-cannot silently overwrite a newer one.
+dates use ISO-8601 text. Transactions have UUID identifiers, an integer
+version, and a validated type. Reads, updates, and deletes include both user
+ID and transaction ID. Updates compare the expected version and increment it,
+so a stale record cannot silently overwrite a newer one.
 
 ### JSON
 
@@ -75,10 +76,13 @@ determined rather than claiming the user is on budget.
 
 ## Data constraints and limitations
 
-- The mock transaction model has date, category, and amount only. It contains
-  no transaction type, currency, or natural duplicate key. Existing behavior
-  treats all transaction amounts as spending; Phase 2 does not invent income,
-  transfer, refund, or duplicate-by-content rules.
+- - The model supports expense, income, refund, transfer, and adjustment types.
+  The mock JSON omits type, so those legacy records default to expenses.
+  Expenses increase net spending, refunds reduce it, and income, transfers,
+  and adjustments are excluded. Net spending is clamped to zero.
+- The supplied data has no currency or natural duplicate key. The `$`/USD
+  display is only a mock-data assumption, and duplicate detection uses a
+  transaction UUID rather than comparing date/category/amount.
 - A duplicate transaction ID for the same user is rejected. Identical
   date/category/amount values with different UUIDs are allowed.
 - User scoping in repository methods is not authentication. A future phase
