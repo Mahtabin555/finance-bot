@@ -19,8 +19,20 @@ def build_budget_tools(repository: JsonRepository) -> list:
                 "monthly budget before budget evaluation."
             )
 
-        transactions = repository.load_transactions().get(user_id, [])
+        transactions = repository.load_transactions(user_id)
         reconciliation = reconcile_budget(budget, transactions)
+        if reconciliation.status == "missing_transactions":
+            return (
+                f"Budget evaluation is unavailable for {user_id}: actual "
+                "spending is unknown because no transaction records are available."
+            )
+        if reconciliation.status == "no_transactions_in_range":
+            return (
+                f"Budget evaluation is unavailable for {user_id}: actual "
+                "spending is unknown because no transactions fall within the "
+                "selected date range."
+            )
+
         status = evaluate_budget(
             budget,
             actual_spending=reconciliation.calculated_spending,
@@ -40,16 +52,6 @@ def build_budget_tools(repository: JsonRepository) -> list:
                 "transaction data has no scope or currency metadata to explain "
                 "the difference. This report assumes the supplied mock records "
                 "are USD for the intended reporting period."
-            )
-        elif reconciliation.status == "missing_transactions":
-            result += (
-                " Reconciliation: no transaction records are available for this "
-                "user, so actual spending cannot be calculated."
-            )
-        elif reconciliation.status == "no_transactions_in_range":
-            result += (
-                " Reconciliation: no transaction records fall within the requested "
-                "date range."
             )
         else:
             result += (

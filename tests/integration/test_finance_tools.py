@@ -144,6 +144,92 @@ def test_budget_tool_reports_transaction_derived_overspending(
     assert "calculated actual spending is $1200.00" in result
 
 
+def test_budget_tool_does_not_evaluate_without_transactions(
+    tmp_path,
+) -> None:
+    (tmp_path / "user_budget.json").write_text(
+        json.dumps(
+            {
+                "users": {
+                    "userId123": {
+                        "monthly_budget": 1000,
+                        "current_month_spending": 700,
+                        "remaining_budget": 300,
+                        "spending_percentage": 70,
+                    },
+                    "userId456": {
+                        "monthly_budget": 1000,
+                        "current_month_spending": 700,
+                        "remaining_budget": 300,
+                        "spending_percentage": 70,
+                    },
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "user_transactions.json").write_text(
+        json.dumps({"users": {"userId123": []}}),
+        encoding="utf-8",
+    )
+    tool = build_budget_tools(JsonRepository(tmp_path))[0]
+
+    empty_list_result = invoke_tool(tool, {"user_id": "userId123"})
+    missing_user_result = invoke_tool(tool, {"user_id": "userId456"})
+
+    assert "actual spending is unknown" in empty_list_result
+    assert "actual spending is unknown" in missing_user_result
+    assert "on budget" not in empty_list_result
+    assert "on budget" not in missing_user_result
+
+
+def test_transaction_tool_uses_typed_net_spending(
+    tmp_path,
+) -> None:
+    (tmp_path / "user_transactions.json").write_text(
+        json.dumps(
+            {
+                "users": {
+                    "userId123": [
+                        {
+                            "date": "2023-06-01",
+                            "category": "groceries",
+                            "amount": 50,
+                            "transaction_type": "expense",
+                        },
+                        {
+                            "date": "2023-06-02",
+                            "category": "groceries",
+                            "amount": 10,
+                            "transaction_type": "refund",
+                        },
+                        {
+                            "date": "2023-06-03",
+                            "category": "salary",
+                            "amount": 100,
+                            "transaction_type": "income",
+                        },
+                        {
+                            "date": "2023-06-04",
+                            "category": "savings",
+                            "amount": 25,
+                            "transaction_type": "transfer",
+                        },
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    tool = build_transaction_tools(JsonRepository(tmp_path))[0]
+
+    result = invoke_tool(tool, {"user_id": "userId123"})
+
+    assert result == (
+        "Total transactions for userId123: 4 items, Total spending: $40.00"
+    )
+
+
 def test_savings_tool_output_is_understandable() -> None:
     tool = build_savings_tools()[0]
 

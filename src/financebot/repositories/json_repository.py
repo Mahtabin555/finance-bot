@@ -3,7 +3,7 @@
 import json
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 from pydantic import ValidationError
 
@@ -25,25 +25,46 @@ class JsonRepository:
             data_dir = project_root / "data" / "mock_data"
         self.data_dir = Path(data_dir)
 
-    def load_transactions(self) -> dict[str, list[Transaction]]:
+    @overload
+    def load_transactions(self) -> dict[str, list[Transaction]]: ...
+
+    @overload
+    def load_transactions(self, user_id: str) -> list[Transaction]: ...
+
+    def load_transactions(
+        self,
+        user_id: str | None = None,
+    ) -> dict[str, list[Transaction]] | list[Transaction]:
+        """Load all transactions or only the requested user's validated records."""
         raw_users = self._load_users("user_transactions.json")
+        if user_id is not None:
+            return self._validate_transactions(
+                user_id,
+                raw_users.get(user_id, []),
+            )
+
         transactions: dict[str, list[Transaction]] = {}
 
         for user_id, records in raw_users.items():
-            if not isinstance(records, list):
-                raise RepositoryDataError(
-                    f"Invalid transaction data for {user_id}: expected a list."
-                )
-            try:
-                transactions[user_id] = [
-                    Transaction.model_validate(record) for record in records
-                ]
-            except ValidationError as exc:
-                raise RepositoryDataError(
-                    f"Invalid transaction record for {user_id}: {exc}"
-                ) from exc
+            transactions[user_id] = self._validate_transactions(user_id, records)
 
         return transactions
+
+    @staticmethod
+    def _validate_transactions(
+        user_id: str,
+        records: Any,
+    ) -> list[Transaction]:
+        if not isinstance(records, list):
+            raise RepositoryDataError(
+                f"Invalid transaction data for {user_id}: expected a list."
+            )
+        try:
+            return [Transaction.model_validate(record) for record in records]
+        except ValidationError as exc:
+            raise RepositoryDataError(
+                f"Invalid transaction record for {user_id}: {exc}"
+            ) from exc
 
     def load_budgets(self) -> dict[str, Budget]:
         raw_users = self._load_users("user_budget.json")

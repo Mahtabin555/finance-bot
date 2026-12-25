@@ -15,7 +15,7 @@ def build_transaction_tools(repository: JsonRepository) -> list:
     @function_tool(name_override="load_user_transactions")
     def load_user_transactions(user_id: str) -> str:
         """Retrieve and summarize all transactions for a given user."""
-        transactions = repository.load_transactions().get(user_id, [])
+        transactions = repository.load_transactions(user_id)
         if not transactions:
             return f"No transactions found for {user_id}."
 
@@ -31,7 +31,7 @@ def build_transaction_tools(repository: JsonRepository) -> list:
         category: str,
     ) -> str:
         """Calculate total spending in a specific category."""
-        transactions = repository.load_transactions().get(user_id, [])
+        transactions = repository.load_transactions(user_id)
         if not transactions:
             return f"No transaction data found for {user_id}."
 
