@@ -3,7 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class SavingsGoal(BaseModel):
@@ -16,3 +16,14 @@ class SavingsGoal(BaseModel):
     current_savings: Decimal = Field(ge=0)
     deadline: date
     progress_percentage: Decimal = Field(ge=0)
+
+    @field_validator(
+        "target_amount",
+        "current_savings",
+        "progress_percentage",
+    )
+    @classmethod
+    def values_must_be_finite(cls, value: Decimal) -> Decimal:
+        if not value.is_finite():
+            raise ValueError("savings-goal values must be finite")
+        return value

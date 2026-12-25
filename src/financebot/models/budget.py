@@ -3,7 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class Budget(BaseModel):
@@ -15,6 +15,18 @@ class Budget(BaseModel):
     current_month_spending: Decimal = Field(ge=0)
     remaining_budget: Decimal
     spending_percentage: Decimal
+
+    @field_validator(
+        "monthly_budget",
+        "current_month_spending",
+        "remaining_budget",
+        "spending_percentage",
+    )
+    @classmethod
+    def values_must_be_finite(cls, value: Decimal) -> Decimal:
+        if not value.is_finite():
+            raise ValueError("budget values must be finite")
+        return value
 
 
 class BudgetReconciliation(BaseModel):

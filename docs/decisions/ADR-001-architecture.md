@@ -1,6 +1,6 @@
 # ADR-001: Keep FinanceBot Modular and Single-Process
 
-- **Status:** Accepted for target design; application implementation has not started
+- **Status:** Accepted for the initial architecture; storage choice superseded by ADR-002
 - **Date:** 2026-12-19
 - **Scope:** Initial application architecture for the educational FinanceBot
 

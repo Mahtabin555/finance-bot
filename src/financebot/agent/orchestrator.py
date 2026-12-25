@@ -5,7 +5,7 @@ from typing import TypedDict
 from agents import Runner
 
 from financebot.agent.finance_agent import build_finance_agent
-from financebot.repositories.json_repository import JsonRepository
+from financebot.repositories.protocols import FinanceRepository
 
 
 class DemoQuery(TypedDict):
@@ -33,9 +33,9 @@ DEMO_QUERIES: list[DemoQuery] = [
 ]
 
 
-def run_demo_queries(repository: JsonRepository | None = None) -> None:
+def run_demo_queries(repository: FinanceRepository | None = None) -> None:
     """Run the same fixed demo prompts as the original script."""
-    agent = build_finance_agent(repository or JsonRepository())
+    agent = build_finance_agent(repository)
     print("Running Demo Queries...\n")
     for demo in DEMO_QUERIES:
         print(f"{demo['title']}: {demo['query']}")

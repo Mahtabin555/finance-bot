@@ -4,12 +4,18 @@ import json
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from pydantic import ValidationError
 
 from financebot.models.budget import Budget
 from financebot.models.savings_goal import SavingsGoal
 from financebot.models.transaction import Transaction
+from financebot.repositories.errors import (
+    DuplicateTransactionError,
+    StaleTransactionError,
+    TransactionNotFoundError,
+)
 
 
 class RepositoryDataError(Exception):
@@ -17,13 +23,16 @@ class RepositoryDataError(Exception):
 
 
 class JsonRepository:
-    """Load the supplied JSON data through validated Pydantic models."""
+    """Read mock JSON and keep repository writes in memory only."""
 
     def __init__(self, data_dir: Path | str | None = None) -> None:
         if data_dir is None:
             project_root = Path(__file__).resolve().parents[3]
             data_dir = project_root / "data" / "mock_data"
         self.data_dir = Path(data_dir)
+        self._transaction_cache: dict[str, list[Transaction]] = {}
+        self._budget_overrides: dict[str, Budget] = {}
+        self._savings_goal_overrides: dict[str, SavingsGoal] = {}
 
     def load_transactions(self) -> dict[str, list[Transaction]]:
         raw_users = self._load_users("user_transactions.json")
@@ -43,6 +52,7 @@ class JsonRepository:
                     f"Invalid transaction record for {user_id}: {exc}"
                 ) from exc
 
+        transactions.update(self._transaction_cache)
         return transactions
 
     def load_budgets(self) -> dict[str, Budget]:
@@ -57,6 +67,7 @@ class JsonRepository:
                     f"Invalid budget record for {user_id}: {exc}"
                 ) from exc
 
+        budgets.update(self._budget_overrides)
         return budgets
 
     def load_savings_goals(self) -> dict[str, SavingsGoal]:
@@ -71,7 +82,151 @@ class JsonRepository:
                     f"Invalid savings-goal record for {user_id}: {exc}"
                 ) from exc
 
+        goals.update(self._savings_goal_overrides)
         return goals
+
+    def get_transactions(self, user_id: str) -> list[Transaction]:
+        self._validate_user_id(user_id)
+        if user_id not in self._transaction_cache:
+            records = self._load_user_records("user_transactions.json", user_id)
+            if records is None:
+                self._transaction_cache[user_id] = []
+            elif not isinstance(records, list):
+                raise RepositoryDataError(
+                    f"Invalid transaction data for {user_id}: expected a list."
+                )
+            else:
+                try:
+                    self._transaction_cache[user_id] = [
+                        Transaction.model_validate(record) for record in records
+                    ]
+                except ValidationError as exc:
+                    raise RepositoryDataError(
+                        f"Invalid transaction record for {user_id}: {exc}"
+                    ) from exc
+        return list(self._transaction_cache[user_id])
+
+    def get_transaction(
+        self,
+        user_id: str,
+        transaction_id: UUID,
+    ) -> Transaction | None:
+        return next(
+            (item for item in self.get_transactions(user_id) if item.id == transaction_id),
+            None,
+        )
+
+    def create_transaction(
+        self,
+        user_id: str,
+        transaction: Transaction,
+    ) -> Transaction:
+        self._validate_user_id(user_id)
+        validated = Transaction.model_validate(transaction.model_dump())
+        if validated.version != 1:
+            raise ValueError("new transactions must start at version 1")
+        records = self.get_transactions(user_id)
+        if any(item.id == validated.id for item in records):
+            raise DuplicateTransactionError(
+                f"Transaction {validated.id} already exists for {user_id}."
+            )
+        self._transaction_cache[user_id].append(validated)
+        return validated
+
+    def update_transaction(
+        self,
+        user_id: str,
+        transaction_id: UUID,
+        transaction: Transaction,
+        expected_version: int,
+    ) -> Transaction:
+        self._validate_user_id(user_id)
+        records = self.get_transactions(user_id)
+        index = next(
+            (i for i, item in enumerate(records) if item.id == transaction_id),
+            None,
+        )
+        if index is None:
+            raise TransactionNotFoundError(
+                f"Transaction {transaction_id} was not found for {user_id}."
+            )
+        current = records[index]
+        if transaction.id != transaction_id:
+            raise ValueError("transaction ID does not match the requested ID")
+        if transaction.version != expected_version:
+            raise ValueError("transaction version does not match expected_version")
+        if current.version != expected_version:
+            raise StaleTransactionError(
+                f"Transaction {transaction_id} has version {current.version}, "
+                f"not {expected_version}."
+            )
+
+        payload = transaction.model_dump()
+        payload["version"] = expected_version + 1
+        updated = Transaction.model_validate(payload)
+        self._transaction_cache[user_id][index] = updated
+        return updated
+
+    def delete_transaction(
+        self,
+        user_id: str,
+        transaction_id: UUID,
+        expected_version: int,
+    ) -> None:
+        self._validate_user_id(user_id)
+        records = self.get_transactions(user_id)
+        index = next(
+            (i for i, item in enumerate(records) if item.id == transaction_id),
+            None,
+        )
+        if index is None:
+            raise TransactionNotFoundError(
+                f"Transaction {transaction_id} was not found for {user_id}."
+            )
+        if records[index].version != expected_version:
+            raise StaleTransactionError(
+                f"Transaction {transaction_id} has version "
+                f"{records[index].version}, not {expected_version}."
+            )
+        del self._transaction_cache[user_id][index]
+
+    def get_budget(self, user_id: str) -> Budget | None:
+        self._validate_user_id(user_id)
+        if user_id in self._budget_overrides:
+            return self._budget_overrides[user_id]
+        record = self._load_user_records("user_budget.json", user_id)
+        if record is None:
+            return None
+        try:
+            return Budget.model_validate(record)
+        except ValidationError as exc:
+            raise RepositoryDataError(
+                f"Invalid budget record for {user_id}: {exc}"
+            ) from exc
+
+    def save_budget(self, user_id: str, budget: Budget) -> None:
+        self._validate_user_id(user_id)
+        self._budget_overrides[user_id] = Budget.model_validate(budget.model_dump())
+
+    def get_savings_goal(self, user_id: str) -> SavingsGoal | None:
+        self._validate_user_id(user_id)
+        if user_id in self._savings_goal_overrides:
+            return self._savings_goal_overrides[user_id]
+        record = self._load_user_records("savings_goals.json", user_id)
+        if record is None:
+            return None
+        try:
+            return SavingsGoal.model_validate(record)
+        except ValidationError as exc:
+            raise RepositoryDataError(
+                f"Invalid savings-goal record for {user_id}: {exc}"
+            ) from exc
+
+    def save_savings_goal(self, user_id: str, goal: SavingsGoal) -> None:
+        self._validate_user_id(user_id)
+        self._savings_goal_overrides[user_id] = SavingsGoal.model_validate(
+            goal.model_dump()
+        )
 
     def _load_users(self, filename: str) -> dict[str, Any]:
         path = self.data_dir / filename
@@ -96,3 +251,11 @@ class JsonRepository:
             )
 
         return data["users"]
+
+    def _load_user_records(self, filename: str, user_id: str) -> Any | None:
+        return self._load_users(filename).get(user_id)
+
+    @staticmethod
+    def _validate_user_id(user_id: str) -> None:
+        if not isinstance(user_id, str) or not user_id.strip():
+            raise ValueError("user_id must be a non-empty string")

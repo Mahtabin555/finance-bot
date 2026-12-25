@@ -2,21 +2,28 @@
 
 from agents import function_tool
 
-from financebot.repositories.json_repository import JsonRepository
+from financebot.repositories.protocols import FinanceRepository
+from financebot.services.finance_service import FinanceService
 from financebot.services.budget_service import evaluate_budget, reconcile_budget
 
 
-def build_budget_tools(repository: JsonRepository) -> list:
+def build_budget_tools(repository: FinanceRepository) -> list:
     """Create the original monthly-budget tool."""
+    service = FinanceService(repository)
 
     @function_tool(name_override="evaluate_monthly_budget")
     def evaluate_monthly_budget(user_id: str) -> str:
         """Determine whether a user is within the monthly budget."""
-        budget = repository.load_budgets().get(user_id)
+        budget = service.get_budget(user_id)
         if not budget:
             return f"No budget data found for {user_id}."
 
-        transactions = repository.load_transactions().get(user_id, [])
+        transactions = service.get_transactions(user_id)
+        if not transactions:
+            return (
+                f"Your budget status for {user_id} cannot be determined because "
+                "no transaction records are available."
+            )
         reconciliation = reconcile_budget(budget, transactions)
         status = evaluate_budget(
             budget,
