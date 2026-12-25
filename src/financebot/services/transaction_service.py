@@ -3,23 +3,14 @@
 from decimal import Decimal
 
 from financebot.models.transaction import Transaction
-
-
-def _spending_amount(transaction: Transaction) -> Decimal:
-    """Apply legacy and future transaction types to spending calculations."""
-    if transaction.transaction_type == "refund":
-        return -transaction.amount
-    if transaction.transaction_type in {"expense"}:
-        return transaction.amount
-    return Decimal("0")
+from financebot.services.financial_calculations import calculate_spending_total
 
 
 def summarize_transactions(
     transactions: list[Transaction],
 ) -> tuple[int, Decimal]:
-    """Count transactions and sum their amounts."""
-    total = sum((transaction.amount for transaction in transactions), Decimal("0"))
-    return len(transactions), total
+    """Count transaction records and return net spending."""
+    return len(transactions), calculate_spending_total(transactions)
 
 
 def analyze_category_spending(
@@ -28,11 +19,8 @@ def analyze_category_spending(
 ) -> Decimal:
     """Sum transactions whose category matches case-insensitively."""
     normalized_category = category.strip().lower()
-    return sum(
-        (
-            _spending_amount(transaction)
-            for transaction in transactions
-            if transaction.category.lower() == normalized_category
-        ),
-        Decimal("0"),
+    return calculate_spending_total(
+        transaction
+        for transaction in transactions
+        if transaction.category.lower() == normalized_category
     )

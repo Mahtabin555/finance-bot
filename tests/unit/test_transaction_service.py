@@ -66,28 +66,63 @@ def test_category_is_normalized() -> None:
 
 
 def test_future_transaction_types_are_supported() -> None:
-    expense = Transaction(
-        date="2023-06-01",
-        category="groceries",
-        amount="50",
-        transaction_type="expense",
-    )
-    refund = Transaction(
-        date="2023-06-02",
-        category="groceries",
-        amount="10",
-        transaction_type="refund",
-    )
-    income = Transaction(
-        date="2023-06-03",
-        category="salary",
-        amount="100",
-        transaction_type="income",
-    )
+    transactions = [
+        Transaction(
+            date="2023-06-01",
+            category="groceries",
+            amount="50",
+            transaction_type="expense",
+        ),
+        Transaction(
+            date="2023-06-02",
+            category="groceries",
+            amount="10",
+            transaction_type="refund",
+        ),
+        Transaction(
+            date="2023-06-03",
+            category="salary",
+            amount="100",
+            transaction_type="income",
+        ),
+        Transaction(
+            date="2023-06-04",
+            category="savings",
+            amount="25",
+            transaction_type="transfer",
+        ),
+        Transaction(
+            date="2023-06-05",
+            category="groceries",
+            amount="5",
+            transaction_type="adjustment",
+        ),
+    ]
 
-    assert analyze_category_spending([expense, refund, income], "groceries") == Decimal(
-        "40"
-    )
+    count, total = summarize_transactions(transactions)
+
+    assert (count, total) == (5, Decimal("40"))
+    assert analyze_category_spending(transactions, "groceries") == Decimal("40")
+
+
+def test_refunds_cannot_make_spending_negative() -> None:
+    transactions = [
+        Transaction(
+            date="2023-06-01",
+            category="groceries",
+            amount="10",
+            transaction_type="expense",
+        ),
+        Transaction(
+            date="2023-06-02",
+            category="groceries",
+            amount="25",
+            transaction_type="refund",
+        ),
+    ]
+
+    assert summarize_transactions(transactions) == (2, Decimal("0"))
+    assert analyze_category_spending(transactions, "groceries") == Decimal("0")
 
 
 def test_invalid_transaction_type_is_rejected() -> None:

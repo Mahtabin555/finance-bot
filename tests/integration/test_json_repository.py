@@ -154,6 +154,61 @@ def test_repository_reports_invalid_transaction_record(tmp_path) -> None:
         JsonRepository(tmp_path).load_transactions()
 
 
+def test_repository_scopes_transaction_validation_to_requested_user(
+    tmp_path,
+) -> None:
+    (tmp_path / "user_transactions.json").write_text(
+        json.dumps(
+            {
+                "users": {
+                    "userId123": [
+                        {
+                            "date": "2023-06-01",
+                            "category": "groceries",
+                            "amount": 50,
+                        }
+                    ],
+                    "userId456": [
+                        {"date": "not-a-date", "category": "rent", "amount": 10}
+                    ],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    repository = JsonRepository(tmp_path)
+
+    transactions = repository.load_transactions("userId123")
+
+    assert len(transactions) == 1
+    assert transactions[0].category == "groceries"
+    with pytest.raises(RepositoryDataError, match="Invalid transaction record"):
+        repository.load_transactions()
+
+
+def test_repository_reports_invalid_requested_transaction_user(
+    tmp_path,
+) -> None:
+    (tmp_path / "user_transactions.json").write_text(
+        json.dumps(
+            {
+                "users": {
+                    "userId123": [
+                        {"date": "not-a-date", "category": "rent", "amount": 10}
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        RepositoryDataError,
+        match="Invalid transaction record for userId123",
+    ):
+        JsonRepository(tmp_path).load_transactions("userId123")
+
+
 def test_repository_reports_missing_dataset(tmp_path) -> None:
     with pytest.raises(RepositoryDataError, match="Missing JSON dataset"):
         JsonRepository(tmp_path).load_savings_goals()

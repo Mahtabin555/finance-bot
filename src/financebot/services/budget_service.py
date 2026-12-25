@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from financebot.models.budget import Budget, BudgetReconciliation
 from financebot.models.transaction import Transaction
-from financebot.services.transaction_service import _spending_amount
+from financebot.services.financial_calculations import calculate_spending_total
 
 
 def calculate_actual_spending(
@@ -24,11 +24,7 @@ def calculate_actual_spending(
         if (start_date is None or transaction.date >= start_date)
         and (end_date is None or transaction.date <= end_date)
     ]
-    total = sum(
-        (_spending_amount(transaction) for transaction in selected),
-        Decimal("0"),
-    )
-    total = max(total, Decimal("0"))
+    total = calculate_spending_total(selected)
 
     if not selected:
         return total, 0, None, None
