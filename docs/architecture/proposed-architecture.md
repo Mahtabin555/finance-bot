@@ -55,8 +55,8 @@ direction.
 - **Architecture and storage:** Modular, single-process application using a
   repository protocol, SQLite by default, and JSON fixtures for import/testing.
 - **Validation:** Pydantic models at data boundaries.
-- **Money and currency:** `Decimal` for monetary values; CAD as the target
-  currency.
+- **Money and currency:** `Decimal` for monetary values. The fixtures contain
+  no currency field; current demo output uses USD as a display assumption.
 - **Testing and project configuration:** `pytest`, environment-based
   configuration, and `pyproject.toml`.
 - **Savings (proposed):** Read the selected goal from saved data, allow
@@ -72,10 +72,12 @@ direction.
   preserves both values, and reports a match, mismatch, missing transactions,
   or an empty date range without modifying JSON.
 
-Some implementation details remain open below. In particular, the supplied
-transaction records do not identify their type, and the budget file's
-`current_month_spending` does not match the sum of the supplied transactions
-for the same user. Do not infer a new source of truth from those examples.
+The supplied transaction fixtures omit an explicit type and are treated as
+expenses by default; typed transaction behavior is implemented. The budget
+file's `current_month_spending` still does not match the sum of the supplied
+transactions for the same user. The fixtures do not define currency or
+reporting-period metadata, so do not infer a new source of truth from these
+examples.
 
 ## Dependency direction
 
@@ -122,34 +124,31 @@ fakes.
 | `tests/integration/` | Check that repository-to-service and tool/agent boundaries are connected as intended. Prefer fixtures and controlled SDK/model behavior to live calls. | Make the normal test suite depend on an actual paid model call. | Application components and test doubles/fixtures. |
 | `docs/architecture/` | Explain current and target structure and data flow. This is for maintainers and learners. | Become an alternative source of executable business rules. | Nothing at runtime. |
 | `docs/decisions/` | Record decisions, rationale, alternatives, and consequences in ADRs. It makes later changes understandable. | Replace implementation or require a new tool/framework. | Nothing at runtime. |
-| `.env.example` | Show the names of configuration variables, with safe placeholder values, so a developer knows what to configure. | Contain a working API key or real user data. | Human setup; optionally a local environment-file loader if later chosen. |
+| `.env.example` | Show the names of configuration variables, with safe placeholder values, so a developer knows what to configure. | Contain a working API key or real user data. | Local setup; `python-dotenv` loads `.env` at application startup. |
 | `.gitignore` | Exclude local `.env`, caches, virtual environments, and other generated/local-only files from commits. | Be the only safeguard for secrets; developers must still avoid sharing them. | Git. |
-| `pyproject.toml` | Declare package metadata, supported Python version, runtime dependencies, and test/lint configuration in one standard project file. | Contain application behavior or credentials. | Python packaging and chosen tools. |
+| `pyproject.toml` | Declare package metadata, supported Python version, runtime dependencies, and test configuration in one standard project file. | Contain application behavior or credentials. | Python packaging and configured development tools. |
 | `README.md` | Explain project purpose, setup, safe mock-data use, how to run tests, and known limitations. | Promise production-grade financial advice or security that is not implemented. | Documentation and project commands. |
 
 ### Keep patterns proportional
 
-- **Layered architecture — use a few layers, not a framework.** The current
-  script combines model orchestration, data loading, calculations, and
-  printing. Separating those responsibilities lets a unit test run the budget
-  comparison without importing the SDK. The trade-off is a few more modules
-  and files to navigate.
-- **Service layer — recommended.** The sums, comparison, and timeline are
-  business rules. Putting them in plain Python functions makes their inputs
-  explicit and their results testable. It is not necessary to create a
-  separate service class for every function; modules with focused functions
-  are enough.
+- **Layered architecture — keep the existing layers small.** FinanceBot
+  separates agent setup, tools, services, and repositories. Keeping those
+  roles distinct lets tests run financial calculations without a live model
+  call. The trade-off is a few more modules and files to navigate.
+- **Service layer — use focused functions and use cases.** The sums,
+  comparisons, and timeline are business rules. Plain Python functions make
+  their inputs explicit and their results testable; repository-backed
+  operations can remain behind the small `FinanceService` boundary. A
+  separate service class for every calculation is unnecessary.
 - **Repository pattern — keep the contract small.** `FinanceRepository`
   defines the operations used by services; `SQLiteRepository` persists
   records, while `JsonRepository` remains useful for fixtures and sample
   behavior. This avoids storage-specific business logic without introducing a
   generic plugin framework.
-- **Models and validation — recommended at the data boundary.** A type
-  annotation on `_load_json` does not validate parsed content. Use the
-  selected Pydantic models to validate required fields and numeric/date types
-  when reading JSON, and report which record is invalid. The cost is a
-  dependency and a policy for handling bad records; the project owner chose
-  the clearer validation errors as worthwhile for this learning project.
+- **Models and validation — validate at the data boundary.** Type
+  annotations alone do not validate parsed content. Repository reads use
+  Pydantic models to validate required fields and numeric/date types, and
+  report invalid records. Keep that validation when adding new data sources.
 - **AI vs. calculations — keep separate.** The tool is an adapter that exposes
   a service to the model; the service determines the result. This prevents
   different phrasings or model behavior from changing a financial total.
@@ -163,15 +162,13 @@ fakes.
 
 ### Load and validate data at a controlled boundary
 
-**Problem:** In the supplied implementation, importing the module reads all
-three files, and parsed JSON is trusted. That couples tests and imports to
-filesystem state and can turn missing fields into plausible-looking zeros.
+**Current behavior:** Repository methods read JSON on demand and validate
+records through Pydantic. Scoped reads validate the requested user's records,
+while bulk reads validate the full dataset.
 
-**Solution:** Have the repository load data when the application is
-constructed or when a repository method is first called. Resolve data paths
-from an explicit project/data location, not an accidental current working
-directory. Validate each record at that boundary and raise/report a clear
-error that identifies the file and record.
+**Recommendation:** Keep future data sources behind the repository boundary.
+Resolve paths explicitly, validate records at the boundary, and report invalid
+data rather than treating it as valid.
 
 **Why it helps:** A bad file fails near the source, and a test can inject a
 small in-memory repository rather than preparing global module state.
@@ -179,8 +176,8 @@ small in-memory repository rather than preparing global module state.
 **Trade-off/example:** Validation and dependency setup add a little code. For
 example, a transaction missing `amount` should produce a useful invalid-data
 error rather than silently count as `$0.00`. Whether startup validates every
-file eagerly or loads one dataset on demand is a small implementation choice;
-either is better than hidden import-time reads.
+file eagerly or loads one dataset on demand is a small implementation choice.
+The current repositories load datasets on demand and avoid import-time reads.
 
 ### Make monetary rules explicit
 
@@ -188,10 +185,12 @@ either is better than hidden import-time reads.
 decimal cents cannot be represented exactly. Formatting to two decimals only
 changes display; it does not define calculation and rounding policy.
 
-**Solution:** Use `Decimal` consistently for monetary values and use CAD as
-the target currency. Parse JSON decimal values directly as `Decimal` (or
-encode monetary values as strings); do not pass through binary `float`.
-Define display rounding at the output boundary.
+**Recommendation:** Use `Decimal` consistently for monetary values and require
+currency metadata before combining amounts from different currencies. The
+current fixtures have no currency field and use USD only as a display
+assumption. Parse JSON decimal values directly as `Decimal` (or encode
+monetary values as strings); do not pass through binary `float`. Define display
+rounding at the output boundary.
 
 **Why it helps:** Tests can assert exact totals and rounding behavior instead
 of relying on approximate binary results.
@@ -199,9 +198,8 @@ of relying on approximate binary results.
 **Trade-off/example:** `Decimal` requires care not to construct it from a
 float, and JSON loading needs a deliberate conversion strategy. For example,
 `Decimal("82.40") + Decimal("15.75")` is exactly `Decimal("98.15")`. The
-existing `$` formatting must be changed to CAD presentation at the output
-boundary; do not imply that the supplied data already carries a currency
-field.
+current `$` output is only a USD display assumption; do not imply that the
+supplied data carries currency information.
 
 ### Reconcile savings-goal behavior
 
@@ -285,17 +283,16 @@ Start with unit tests because they are fast, cheap, and directly prove the
 financial rules. Add integration tests for wiring rather than duplicating
 every arithmetic case through the model.
 
-## Remaining implementation details
+## Current implementation and remaining proposals
 
 - SQLite is the default local store; the explicit JSON importer seeds it from
   the educational mock data and refuses non-empty databases.
 - The target language is Python 3.12, with Pydantic, `Decimal`, `pytest`, and
   `pyproject.toml`; the Agents SDK is pinned in `pyproject.toml`.
-- CAD is the target currency; the current JSON has no currency field.
+- The current JSON has no currency field; USD is only a display assumption.
 - Use the saved goal keyed by the current user. Explicit target and
   current-savings inputs override saved values; the monthly contribution must
   be supplied by the user. Round up to whole months, with no interest or fees.
 - SQLite uses Python's standard-library `sqlite3`; no runtime dependency was
   added for persistence.
-- The proposed directories can be introduced incrementally; they do not have
-  to appear in one large migration.
+- The proposed directories are in place; future changes can remain incremental.

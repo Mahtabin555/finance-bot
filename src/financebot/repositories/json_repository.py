@@ -17,6 +17,8 @@ from financebot.repositories.errors import (
     TransactionNotFoundError,
 )
 
+_MISSING = object()
+
 
 class RepositoryDataError(Exception):
     """Raised when a mock JSON dataset cannot be read or validated."""
@@ -57,7 +59,12 @@ class JsonRepository:
         for user_id, records in raw_users.items():
             transactions[user_id] = self._validate_transactions(user_id, records)
 
-        transactions.update(self._transaction_cache)
+        transactions.update(
+            {
+                user_id: [item.model_copy(deep=True) for item in records]
+                for user_id, records in self._transaction_cache.items()
+            }
+        )
         return transactions
 
     @staticmethod
@@ -88,7 +95,12 @@ class JsonRepository:
                     f"Invalid budget record for {user_id}: {exc}"
                 ) from exc
 
-        budgets.update(self._budget_overrides)
+        budgets.update(
+            {
+                user_id: budget.model_copy(deep=True)
+                for user_id, budget in self._budget_overrides.items()
+            }
+        )
         return budgets
 
     def load_budget(self, user_id: str) -> Budget | None:
@@ -116,14 +128,19 @@ class JsonRepository:
                     f"Invalid savings-goal record for {user_id}: {exc}"
                 ) from exc
 
-        goals.update(self._savings_goal_overrides)
+        goals.update(
+            {
+                user_id: goal.model_copy(deep=True)
+                for user_id, goal in self._savings_goal_overrides.items()
+            }
+        )
         return goals
 
     def get_transactions(self, user_id: str) -> list[Transaction]:
         self._validate_user_id(user_id)
         if user_id not in self._transaction_cache:
             records = self._load_user_records("user_transactions.json", user_id)
-            if records is None:
+            if records is _MISSING:
                 self._transaction_cache[user_id] = []
             elif not isinstance(records, list):
                 raise RepositoryDataError(
@@ -138,7 +155,10 @@ class JsonRepository:
                     raise RepositoryDataError(
                         f"Invalid transaction record for {user_id}: {exc}"
                     ) from exc
-        return list(self._transaction_cache[user_id])
+        return [
+            item.model_copy(deep=True)
+            for item in self._transaction_cache[user_id]
+        ]
 
     def get_transaction(
         self,
@@ -165,7 +185,7 @@ class JsonRepository:
                 f"Transaction {validated.id} already exists for {user_id}."
             )
         self._transaction_cache[user_id].append(validated)
-        return validated
+        return validated.model_copy(deep=True)
 
     def update_transaction(
         self,
@@ -199,7 +219,7 @@ class JsonRepository:
         payload["version"] = expected_version + 1
         updated = Transaction.model_validate(payload)
         self._transaction_cache[user_id][index] = updated
-        return updated
+        return updated.model_copy(deep=True)
 
     def delete_transaction(
         self,
@@ -227,9 +247,9 @@ class JsonRepository:
     def get_budget(self, user_id: str) -> Budget | None:
         self._validate_user_id(user_id)
         if user_id in self._budget_overrides:
-            return self._budget_overrides[user_id]
+            return self._budget_overrides[user_id].model_copy(deep=True)
         record = self._load_user_records("user_budget.json", user_id)
-        if record is None:
+        if record is _MISSING:
             return None
         try:
             return Budget.model_validate(record)
@@ -245,9 +265,9 @@ class JsonRepository:
     def get_savings_goal(self, user_id: str) -> SavingsGoal | None:
         self._validate_user_id(user_id)
         if user_id in self._savings_goal_overrides:
-            return self._savings_goal_overrides[user_id]
+            return self._savings_goal_overrides[user_id].model_copy(deep=True)
         record = self._load_user_records("savings_goals.json", user_id)
-        if record is None:
+        if record is _MISSING:
             return None
         try:
             return SavingsGoal.model_validate(record)
@@ -302,8 +322,11 @@ class JsonRepository:
 
         return data["users"]
 
-    def _load_user_records(self, filename: str, user_id: str) -> Any | None:
-        return self._load_users(filename).get(user_id)
+    def _load_user_records(self, filename: str, user_id: str) -> Any:
+        users = self._load_users(filename)
+        if user_id not in users:
+            return _MISSING
+        return users[user_id]
 
     @staticmethod
     def _validate_user_id(user_id: str) -> None:

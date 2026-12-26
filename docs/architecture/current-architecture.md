@@ -76,7 +76,7 @@ determined rather than claiming the user is on budget.
 
 ## Data constraints and limitations
 
-- - The model supports expense, income, refund, transfer, and adjustment types.
+- The model supports expense, income, refund, transfer, and adjustment types.
   The mock JSON omits type, so those legacy records default to expenses.
   Expenses increase net spending, refunds reduce it, and income, transfers,
   and adjustments are excluded. Net spending is clamped to zero.
