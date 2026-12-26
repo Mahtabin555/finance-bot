@@ -2,20 +2,22 @@
 
 from agents import function_tool
 
-from financebot.repositories.json_repository import JsonRepository
+from financebot.repositories.protocols import FinanceRepository
+from financebot.services.finance_service import FinanceService
 from financebot.services.transaction_service import (
     analyze_category_spending,
     summarize_transactions,
 )
 
 
-def build_transaction_tools(repository: JsonRepository) -> list:
+def build_transaction_tools(repository: FinanceRepository) -> list:
     """Create the two original transaction tools."""
+    service = FinanceService(repository)
 
     @function_tool(name_override="load_user_transactions")
     def load_user_transactions(user_id: str) -> str:
         """Retrieve and summarize all transactions for a given user."""
-        transactions = repository.load_transactions(user_id)
+        transactions = service.get_transactions(user_id)
         if not transactions:
             return f"No transactions found for {user_id}."
 
@@ -31,7 +33,7 @@ def build_transaction_tools(repository: JsonRepository) -> list:
         category: str,
     ) -> str:
         """Calculate total spending in a specific category."""
-        transactions = repository.load_transactions(user_id)
+        transactions = service.get_transactions(user_id)
         if not transactions:
             return f"No transaction data found for {user_id}."
 

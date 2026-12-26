@@ -1,9 +1,10 @@
 # FinanceBot
 
 FinanceBot is an educational personal-finance assistant built with Python,
-Pydantic, and the OpenAI Agents SDK. Phase 1 preserves the original script's
-four financial tools and three demonstration queries while separating agent,
-tool, service, repository, model, and prompt responsibilities.
+Pydantic, and the OpenAI Agents SDK. Phase 2 adds SQLite persistence while
+preserving the original four financial tools and three demonstration queries.
+Agent orchestration, tool adapters, repository-backed services, models, and
+prompts remain separate.
 
 ## Stack
 
@@ -11,6 +12,7 @@ tool, service, repository, model, and prompt responsibilities.
 - OpenAI Agents SDK `openai-agents==0.28.0`
 - Pydantic 2
 - `Decimal` monetary calculations
+- SQLite via Python's standard-library `sqlite3`
 - pytest
 
 ## Project layout
@@ -20,14 +22,20 @@ src/financebot/
   agent/       Agents SDK agent and demo orchestration
   tools/       Four SDK-facing tool adapters
   services/    SDK-independent financial calculations
-  repositories/JSON dataset loading and validation
+  repositories/SQLite persistence, repository contract, JSON importer
   models/      Pydantic data structures
   prompts/     FinanceBot system instructions
   main.py      Application entry point
 data/mock_data/
+data/          Local SQLite database (ignored by Git)
 tests/unit/
 tests/integration/
 ```
+
+SQLite is the default repository. Its path can be set with
+`FINANCEBOT_DB_PATH`; otherwise it uses `data/financebot.sqlite3`. JSON remains
+available as a read-only fixture source with in-memory repository writes.
+Neither the importer nor tests modify the checked-in mock datasets.
 
 ## Setup
 
@@ -50,6 +58,25 @@ $env:OPENAI_API_KEY = "your-api-key-here"
 ```
 
 ## Run
+
+To seed a new, empty SQLite database from the checked-in sample data, run the
+explicit importer once:
+
+```powershell
+python -m financebot.repositories.json_importer
+```
+
+The importer atomically copies transactions, budgets, and savings goals. It
+refuses to run if the database already contains any records; back up or choose
+a separate empty database rather than overwriting existing data.
+
+Set a custom database path before importing or running the app:
+
+```powershell
+$env:FINANCEBOT_DB_PATH = "C:\path\to\financebot.sqlite3"
+```
+
+Then run the live demo:
 
 ```powershell
 python -m financebot.main
@@ -82,6 +109,12 @@ metadata that the datasets do not provide.
 The savings tool calculates the original fractional-month estimate and
 formats it to one decimal place.
 
+Transaction CRUD is available through `FinanceService` and the repository
+contract. Each transaction has a UUID and version; updates require the
+expected version, and repository reads/updates/deletes are scoped by user ID.
+The transaction type is also persisted. This is data-layer ownership
+enforcement, not authentication.
+
 ## Tests
 
 ```powershell
@@ -89,8 +122,9 @@ python -m pytest
 ```
 
 Unit tests cover deterministic transaction, budget, and savings behavior.
-Integration tests cover repository loading and all four tool adapters. These
-tests do not make live OpenAI calls.
+Integration tests cover JSON and SQLite persistence, import safety, CRUD,
+repository isolation, and all four tool adapters. These tests do not make live
+OpenAI calls.
 
 ## Budget reconciliation and data discrepancy
 
@@ -98,7 +132,8 @@ Transaction-derived spending uses inclusive date bounds. When no range is
 provided, all available records for the selected user are included, and the
 coverage dates are reported by the reconciliation result. The supplied
 transaction fixture contains only positive amounts and no type field, so those
-legacy records default to expenses.
+legacy records default to expenses. Typed records apply the net spending rules
+described below.
 
 For `userId123`, the transaction records sum to `$180.00`, while
 `user_budget.json` says `current_month_spending` is `$700.00`. The transaction
@@ -118,19 +153,20 @@ same currency or reporting period.
 
 ## Transaction type semantics
 
-The Pydantic transaction model supports legacy expense records and optional
+The Pydantic transaction model supports legacy expense records and typed
 `expense`, `income`, `refund`, `transfer`, and `adjustment` transaction types.
-Legacy records without a type remain expenses. Future spending calculations can:
+Legacy records without a type remain expenses. Spending calculations:
 
 - Add expenses.
 - Reduce spending for refunds.
 - Exclude income and transfers.
 - Exclude adjustments until their semantics are defined.
 
-These rules are not applied to the supplied JSON by inventing transaction types;
-current mock records retain the legacy expense behavior.
+The SQLite schema stores the transaction type. Version 2 adds the column with a
+legacy-safe `expense` default, so existing version 1 databases migrate without
+losing records. Current mock records retain the legacy expense behavior.
 
 ## Phase boundaries
 
-Phase 1 does not add FastAPI, PostgreSQL, Docker, authentication, or
-additional agents.
+The project remains a local, single-process application. Phase 2 does not add
+FastAPI, PostgreSQL, Docker, authentication, or additional agents.

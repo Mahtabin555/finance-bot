@@ -3,7 +3,13 @@
 from datetime import date
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 
 # Allow one cent of rounding difference in the stored remaining amount.
@@ -47,6 +53,18 @@ class Budget(BaseModel):
             )
 
         return self
+
+    @field_validator(
+        "monthly_budget",
+        "current_month_spending",
+        "remaining_budget",
+        "spending_percentage",
+    )
+    @classmethod
+    def values_must_be_finite(cls, value: Decimal) -> Decimal:
+        if not value.is_finite():
+            raise ValueError("budget values must be finite")
+        return value
 
 
 class BudgetReconciliation(BaseModel):

@@ -5,6 +5,7 @@ from financebot.services.budget_service import (
     evaluate_budget,
     reconcile_budget,
 )
+from financebot.services.finance_service import FinanceService
 from financebot.services.savings_service import calculate_savings_timeline
 from financebot.services.transaction_service import (
     analyze_category_spending,
@@ -16,6 +17,7 @@ __all__ = [
     "calculate_actual_spending",
     "calculate_savings_timeline",
     "evaluate_budget",
+    "FinanceService",
     "reconcile_budget",
     "summarize_transactions",
 ]

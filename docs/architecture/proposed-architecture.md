@@ -3,10 +3,11 @@
 ## Goal and scope
 
 Keep FinanceBot a small Python application while making financial rules easy
-to test and keeping the model away from authoritative arithmetic. This is a
-single-process portfolio project, not a production banking service. The
-architecture below is a modest separation of responsibilities, not a
-requirement to introduce a web framework, database, or generic plugin system.
+to test and keeping the model away from authoritative arithmetic. Phase 2 now
+uses SQLite for persistence while retaining JSON fixtures as an explicit
+import source. This remains a single-process portfolio project, not a
+production banking service; no web framework or generic plugin system is
+needed.
 
 ## Suggested project structure
 
@@ -35,44 +36,48 @@ finance-bot/
 └── README.md
 ```
 
-The Phase 1 migration now uses the listed source directories incrementally.
-The original script remains outside the project folder and is unchanged.
+The Phase 1 migration established the listed source directories. Phase 2 adds
+the repository contract, SQLite implementation, and explicit JSON importer.
 
 ## Approved technology and behavior direction
 
-The project owner has selected the following target choices. They guide future
-implementation; they do not describe the supplied script, which still uses
-plain JSON parsing, floats, and no declared Python or dependency versions.
+The following choices describe the modular implementation and its current
+direction.
+
+- Storage composition and persistence are implemented as described here.
+  Saved savings-goal defaults remain proposed behavior; the savings tool still
+  accepts values as arguments. Transaction-type fields and calculations are
+  implemented, with legacy mock records defaulting to expenses.
 
 - **Language:** Python 3.12.
-- **AI:** OpenAI Agents SDK, retaining the existing integration. Verify a
-  compatible stable SDK release and pin it with the other dependencies before
-  implementation.
-- **Architecture and storage:** Modular, single-process application using
-  JSON mock data.
+- **AI:** OpenAI Agents SDK `openai-agents==0.28.0`, retaining the existing
+  integration.
+- **Architecture and storage:** Modular, single-process application using a
+  repository protocol, SQLite by default, and JSON fixtures for import/testing.
 - **Validation:** Pydantic models at data boundaries.
-- **Money and currency:** `Decimal` for monetary values; CAD as the target
-  currency.
+- **Money and currency:** `Decimal` for monetary values. The fixtures contain
+  no currency field; current demo output uses USD as a display assumption.
 - **Testing and project configuration:** `pytest`, environment-based
   configuration, and `pyproject.toml`.
-- **Savings:** Read the selected goal from saved JSON, allow user-provided
-  values to override saved values, report whole monthly contributions rounded
-  up, and exclude interest and fees initially.
-- **Transactions:** Classify the supplied category examples as expenses;
-  distinguish expenses, refunds, and income. Display gross expenses and
-  refunds separately, exclude income from spending, and define net spending as
-  expenses minus refunds. Date bounds are inclusive. By default, use all
-  available records and report their date coverage.
+- **Savings (proposed):** Read the selected goal from saved data, allow
+  user-provided values to override saved values, report whole monthly
+  contributions rounded up, and exclude interest and fees initially.
+- **Transactions (current behavior):** Expenses increase spending, refunds
+  reduce it, and income, transfers, and adjustments are excluded. Net spending
+  is clamped to zero. Legacy JSON records default to expenses. Date bounds are
+  inclusive; by default, include all available records and report coverage.
 - **Budget:** Transaction records are the source for calculated actual spending.
   Budget JSON supplies allocation and stored-summary values. A reconciliation
   result compares the transaction total with `current_month_spending`,
   preserves both values, and reports a match, mismatch, missing transactions,
   or an empty date range without modifying JSON.
 
-Some implementation details remain open below. In particular, the supplied
-transaction records do not identify their type, and the budget file's
-`current_month_spending` does not match the sum of the supplied transactions
-for the same user. Do not infer a new source of truth from those examples.
+The supplied transaction fixtures omit an explicit type and are treated as
+expenses by default; typed transaction behavior is implemented. The budget
+file's `current_month_spending` still does not match the sum of the supplied
+transactions for the same user. The fixtures do not define currency or
+reporting-period metadata, so do not infer a new source of truth from these
+examples.
 
 ## Dependency direction
 
@@ -84,7 +89,8 @@ flowchart TD
     A --> T[function tools]
     T --> S[deterministic services]
     S --> R[repositories]
-    R --> D[(mock JSON files)]
+    R --> D[(SQLite database by default)]
+    R -. sample/import .-> J[mock JSON files]
     R --> V[validated models]
     S --> V
     M --> C[configuration / environment]
@@ -109,8 +115,8 @@ fakes.
 | `main.py` | Application entry point: load configuration, build dependencies, construct/run the agent, and display the final answer. It provides one clear startup path. | Contain financial formulas, JSON parsing details, or the long system prompt. | Agent setup, configuration, and SDK runner. |
 | `agent/` | Build and configure the Agents SDK agent, model choice, and tool registration. This keeps model/SDK orchestration in one place. | Calculate budgets or reach directly into JSON files. | Tools, prompts, and SDK. |
 | `tools/` | Thin `@function_tool` adapters. Convert validated tool arguments into service calls and turn results into a tool-friendly representation. The SDK-facing boundary belongs here. | Contain the authoritative arithmetic or load files. | Services and SDK tool decorators/types. |
-| `services/` | Deterministic use cases such as transaction summaries, category totals, budget evaluation, and savings timelines. Services express FinanceBot rules without an LLM. | Know about `Runner`, model prompts, or console output. | Models and repository interfaces or concrete simple repositories. |
-| `repositories/` | Read mock JSON and expose focused operations such as “get transactions for a user.” This centralizes file paths and data access and gives tests a replaceable seam. | Decide what “over budget” means, perform agent orchestration, or silently repair invalid records. | Models/validation and standard file/JSON libraries. |
+| `services/` | Deterministic calculations and repository-backed use cases such as transaction CRUD and user-specific reads. | Know about `Runner`, model prompts, SQL, or console output. | Models and the repository protocol. |
+| `repositories/` | Implement the shared contract with SQLite persistence or the JSON sample adapter; keep SQL and JSON parsing out of services. | Decide what “over budget” means, perform agent orchestration, or silently repair invalid records. | Models, standard library storage APIs, and validation. |
 | `models/` | Define Pydantic models for validated transaction, budget, and savings-goal data, plus result types if useful. | Read files, call the AI, or hide business calculations. | Pydantic and standard library types. |
 | `prompts/` | Store the system instructions and concise behavior guidance separately so agent wording can be reviewed without editing calculation code. | Claim that the model can replace validation or deterministic rules. | No application layer is required; agent setup reads prompt text. |
 | `data/mock_data/` | Educational JSON fixtures that represent sample transactions, budgets, and goals. | Contain code, secrets, or real personal financial information. | Nothing in application code. |
@@ -118,35 +124,31 @@ fakes.
 | `tests/integration/` | Check that repository-to-service and tool/agent boundaries are connected as intended. Prefer fixtures and controlled SDK/model behavior to live calls. | Make the normal test suite depend on an actual paid model call. | Application components and test doubles/fixtures. |
 | `docs/architecture/` | Explain current and target structure and data flow. This is for maintainers and learners. | Become an alternative source of executable business rules. | Nothing at runtime. |
 | `docs/decisions/` | Record decisions, rationale, alternatives, and consequences in ADRs. It makes later changes understandable. | Replace implementation or require a new tool/framework. | Nothing at runtime. |
-| `.env.example` | Show the names of configuration variables, with safe placeholder values, so a developer knows what to configure. | Contain a working API key or real user data. | Human setup; optionally a local environment-file loader if later chosen. |
+| `.env.example` | Show the names of configuration variables, with safe placeholder values, so a developer knows what to configure. | Contain a working API key or real user data. | Local setup; `python-dotenv` loads `.env` at application startup. |
 | `.gitignore` | Exclude local `.env`, caches, virtual environments, and other generated/local-only files from commits. | Be the only safeguard for secrets; developers must still avoid sharing them. | Git. |
-| `pyproject.toml` | Declare package metadata, supported Python version, runtime dependencies, and test/lint configuration in one standard project file. | Contain application behavior or credentials. | Python packaging and chosen tools. |
+| `pyproject.toml` | Declare package metadata, supported Python version, runtime dependencies, and test configuration in one standard project file. | Contain application behavior or credentials. | Python packaging and configured development tools. |
 | `README.md` | Explain project purpose, setup, safe mock-data use, how to run tests, and known limitations. | Promise production-grade financial advice or security that is not implemented. | Documentation and project commands. |
 
 ### Keep patterns proportional
 
-- **Layered architecture — use a few layers, not a framework.** The current
-  script combines model orchestration, data loading, calculations, and
-  printing. Separating those responsibilities lets a unit test run the budget
-  comparison without importing the SDK. The trade-off is a few more modules
-  and files to navigate.
-- **Service layer — recommended.** The sums, comparison, and timeline are
-  business rules. Putting them in plain Python functions makes their inputs
-  explicit and their results testable. It is not necessary to create a
-  separate service class for every function; modules with focused functions
-  are enough.
-- **Repository pattern — use a small JSON repository, not a generic
-  abstraction.** The current import-time loader and global datasets tie tools
-  to specific files. A focused repository can own path resolution, reading,
-  and validation, and can be replaced with in-memory data in tests. Do not
-  add a database interface or multiple interchangeable storage backends until
-  there is a real second backend.
-- **Models and validation — recommended at the data boundary.** A type
-  annotation on `_load_json` does not validate parsed content. Use the
-  selected Pydantic models to validate required fields and numeric/date types
-  when reading JSON, and report which record is invalid. The cost is a
-  dependency and a policy for handling bad records; the project owner chose
-  the clearer validation errors as worthwhile for this learning project.
+- **Layered architecture — keep the existing layers small.** FinanceBot
+  separates agent setup, tools, services, and repositories. Keeping those
+  roles distinct lets tests run financial calculations without a live model
+  call. The trade-off is a few more modules and files to navigate.
+- **Service layer — use focused functions and use cases.** The sums,
+  comparisons, and timeline are business rules. Plain Python functions make
+  their inputs explicit and their results testable; repository-backed
+  operations can remain behind the small `FinanceService` boundary. A
+  separate service class for every calculation is unnecessary.
+- **Repository pattern — keep the contract small.** `FinanceRepository`
+  defines the operations used by services; `SQLiteRepository` persists
+  records, while `JsonRepository` remains useful for fixtures and sample
+  behavior. This avoids storage-specific business logic without introducing a
+  generic plugin framework.
+- **Models and validation — validate at the data boundary.** Type
+  annotations alone do not validate parsed content. Repository reads use
+  Pydantic models to validate required fields and numeric/date types, and
+  report invalid records. Keep that validation when adding new data sources.
 - **AI vs. calculations — keep separate.** The tool is an adapter that exposes
   a service to the model; the service determines the result. This prevents
   different phrasings or model behavior from changing a financial total.
@@ -160,15 +162,13 @@ fakes.
 
 ### Load and validate data at a controlled boundary
 
-**Problem:** In the supplied implementation, importing the module reads all
-three files, and parsed JSON is trusted. That couples tests and imports to
-filesystem state and can turn missing fields into plausible-looking zeros.
+**Current behavior:** Repository methods read JSON on demand and validate
+records through Pydantic. Scoped reads validate the requested user's records,
+while bulk reads validate the full dataset.
 
-**Solution:** Have the repository load data when the application is
-constructed or when a repository method is first called. Resolve data paths
-from an explicit project/data location, not an accidental current working
-directory. Validate each record at that boundary and raise/report a clear
-error that identifies the file and record.
+**Recommendation:** Keep future data sources behind the repository boundary.
+Resolve paths explicitly, validate records at the boundary, and report invalid
+data rather than treating it as valid.
 
 **Why it helps:** A bad file fails near the source, and a test can inject a
 small in-memory repository rather than preparing global module state.
@@ -176,8 +176,8 @@ small in-memory repository rather than preparing global module state.
 **Trade-off/example:** Validation and dependency setup add a little code. For
 example, a transaction missing `amount` should produce a useful invalid-data
 error rather than silently count as `$0.00`. Whether startup validates every
-file eagerly or loads one dataset on demand is a small implementation choice;
-either is better than hidden import-time reads.
+file eagerly or loads one dataset on demand is a small implementation choice.
+The current repositories load datasets on demand and avoid import-time reads.
 
 ### Make monetary rules explicit
 
@@ -185,10 +185,12 @@ either is better than hidden import-time reads.
 decimal cents cannot be represented exactly. Formatting to two decimals only
 changes display; it does not define calculation and rounding policy.
 
-**Solution:** Use `Decimal` consistently for monetary values and use CAD as
-the target currency. Parse JSON decimal values directly as `Decimal` (or
-encode monetary values as strings); do not pass through binary `float`.
-Define display rounding at the output boundary.
+**Recommendation:** Use `Decimal` consistently for monetary values and require
+currency metadata before combining amounts from different currencies. The
+current fixtures have no currency field and use USD only as a display
+assumption. Parse JSON decimal values directly as `Decimal` (or encode
+monetary values as strings); do not pass through binary `float`. Define display
+rounding at the output boundary.
 
 **Why it helps:** Tests can assert exact totals and rounding behavior instead
 of relying on approximate binary results.
@@ -196,9 +198,8 @@ of relying on approximate binary results.
 **Trade-off/example:** `Decimal` requires care not to construct it from a
 float, and JSON loading needs a deliberate conversion strategy. For example,
 `Decimal("82.40") + Decimal("15.75")` is exactly `Decimal("98.15")`. The
-existing `$` formatting must be changed to CAD presentation at the output
-boundary; do not imply that the supplied data already carries a currency
-field.
+current `$` output is only a USD display assumption; do not imply that the
+supplied data carries currency information.
 
 ### Reconcile savings-goal behavior
 
@@ -225,15 +226,16 @@ contributions, not a 2.0-month estimate.
 ### Decide transaction and budget semantics
 
 **Problem:** The supplied transaction records have dates, categories, and
-positive numeric amounts, but no transaction type. They do not establish how
-to separate income, expenses, and refunds or define a date-filter default.
+positive numeric amounts, but no transaction type. The model defaults those
+legacy records to expenses; typed records distinguish income, expenses,
+refunds, transfers, and adjustments.
 
-**Solution:** The supplied category examples remain positive transaction
-amounts because the mock records do not identify income, expense, or refund.
-Date bounds are inclusive; with no requested range, include all available
-records and report their date coverage. Use transaction-derived spending as
-actual spending and compare it with `current_month_spending` without
-overwriting either value. Derive displayed remaining budget from the
+**Solution:** The supplied category examples default to expenses because the
+mock records do not identify their type. Typed records apply the net spending
+policy. Date bounds are inclusive; with no requested range, include all
+available records and report their date coverage. Use transaction-derived
+spending as actual spending and compare it with `current_month_spending`
+without overwriting either value. Derive displayed remaining budget from the
 authoritative calculated spending minus the monthly allocation.
 
 **Why it helps:** Clear rules prevent an architecture refactor from quietly
@@ -268,8 +270,9 @@ not need a real key or make live model calls by default.
    Include empty lists, a missing category, case differences, income/expense/
    refund separation, date-range boundaries, zero and negative contributions,
    an already-reached goal, round-up behavior, and exact `Decimal` values.
-2. **Repository tests:** Load the supplied sample JSON and test malformed or
-   incomplete fixture data. Keep fixtures local and never use real financial
+2. **Repository tests:** Exercise JSON validation and SQLite CRUD, isolation,
+   exact decimal round trips, schema versioning, rollback, and reopening a
+   temporary database. Keep fixtures local and never use real financial
    records.
 3. **Tool/agent integration tests:** Verify tool arguments reach the right
    service and a result can be returned through the SDK boundary. Use the
@@ -280,17 +283,16 @@ Start with unit tests because they are fast, cheap, and directly prove the
 financial rules. Add integration tests for wiring rather than duplicating
 every arithmetic case through the model.
 
-## Remaining implementation details
+## Current implementation and remaining proposals
 
-- The project remains an educational, local Python program using mock data.
+- SQLite is the default local store; the explicit JSON importer seeds it from
+  the educational mock data and refuses non-empty databases.
 - The target language is Python 3.12, with Pydantic, `Decimal`, `pytest`, and
-  `pyproject.toml`; pin a stable Agents SDK version after verifying Python
-  compatibility and the dependency set.
-- CAD is the target currency; the current JSON has no currency field.
+  `pyproject.toml`; the Agents SDK is pinned in `pyproject.toml`.
+- The current JSON has no currency field; USD is only a display assumption.
 - Use the saved goal keyed by the current user. Explicit target and
   current-savings inputs override saved values; the monthly contribution must
   be supplied by the user. Round up to whole months, with no interest or fees.
-- Dependency and SDK version compatibility remains to be verified before
-  implementation; no versions are pinned by this scaffold.
-- The proposed directories can be introduced incrementally; they do not have
-  to appear in one large migration.
+- SQLite uses Python's standard-library `sqlite3`; no runtime dependency was
+  added for persistence.
+- The proposed directories are in place; future changes can remain incremental.
